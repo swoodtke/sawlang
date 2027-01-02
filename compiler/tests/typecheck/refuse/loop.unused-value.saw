@@ -1,0 +1,9 @@
+// refuses: loop.unused-value at 7:33
+// errors: 1
+// message: nothing reads that loop's value
+// a `break` with a value out of a loop that stands as a statement, whose value nothing reads
+
+func main() {
+    for i in 0..9 { if i == 3 { break i } }
+    print("done")
+}

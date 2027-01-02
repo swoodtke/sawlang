@@ -1,0 +1,10 @@
+// refuses: type.mismatch at 9:10
+// errors: 1
+// message: this `for` can end with no `break`, and its value is then `None`
+// the same as an argument, whose parameter types the literal
+
+func show(n: UInt8) { print(n) }
+
+func main() {
+    show(for i in 0..9 { if i == 4 { break 7 } })
+}

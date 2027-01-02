@@ -20,8 +20,8 @@
 // arm is another branch is just an arm result that is itself a branch.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot copy value of type `Res` which implements NoCopy
-// EXPECT-ERROR-CONTAINS: use `move` to transfer ownership instead
+// EXPECT-ERROR-CONTAINS: which is NoCopy, by value
+// EXPECT-ERROR-CONTAINS: write `move a` to take it
 
 struct Bad { code: Int }
 extension Bad: Printable {

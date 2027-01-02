@@ -1,14 +1,15 @@
-// warns: 6
+// warns: 7
 // lint: redundant-copy
 // `.copy()` of a place of a Copy type, handed on whole as a `let`'s
-// initializer, a call argument, an assignment's right side or a `return`'s
-// value, is reported, and its fix-it deletes the call; a generic body counts
-// where its bound proves `Copy` (SL-1292)
+// initializer, a call argument, an assignment's right side, or a `return`'s or
+// a `break`'s value, is reported, and its fix-it deletes the call; a generic
+// body counts where its bound proves `Copy` (SL-1292)
 // message: `origin` is copied silently here
 // message: `twin` is copied silently here
 // message: `a` is copied silently here
 // message: `line.start` is copied silently here
 // message: `x` is copied silently here
+// message: `p` is copied silently here
 
 struct Point {
     x: Int
@@ -33,6 +34,10 @@ func duplicate<T: Copy>(x: T) -> T {
     y
 }
 
+func kept(p: Point) -> Point {
+    while { break p.copy() }
+}
+
 func main() {
     let origin = Point(x: 0, y: 0)
     let twin = origin.copy()
@@ -42,4 +47,5 @@ func main() {
     let line = Line(start: moved, end: twin)
     let from = line.start.copy()
     print(first(moved).x + from.y + duplicate(3))
+    print(kept(moved).y)
 }

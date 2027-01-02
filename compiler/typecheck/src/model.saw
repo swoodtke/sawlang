@@ -336,6 +336,34 @@ public enum TcAdjustKind: UInt8 {
     case Pointee = 16
 }
 
+// What the `break`s of an open loop have given it so far, as they are checked
+// in the order they are written (`break_value`, `loop_type`).
+public struct TcLoopValue {
+    // Whether the loop may end with no `break`, so its value is an Optional.
+    conditional: Bool
+    // Whether the loop stands as a statement, whose value nothing reads.
+    discarded: Bool
+    // The type each `break`'s value is checked against: the one the loop's
+    // position expects (`expected`), or what the values before it merge into;
+    // -1 until one is known.
+    slot: Int
+    expected: Bool
+    // What the loop's position lets a value convert to, which its `break`s
+    // inherit as a branch's arms do.
+    allow: TcAllowance
+    // Each value checked so far, and the bare-literal ones, which adopt the
+    // type the others merge into once the body is checked.
+    tails: Vector<Int>
+    waiting: Vector<Int>
+    // The first `break` with no value and the first with one, or -1.
+    bare: Int
+    valued: Int
+    // Whether a value was refused where it stands.
+    failed: Bool
+}
+
+extension TcLoopValue: NoCopy {}
+
 // What a funnel position lets a conversion build beyond the exact and
 // structural steps: the matrix of compiler/tests/typecheck/README.md, "The
 // wrap and erasure matrix".
@@ -847,6 +875,11 @@ extension TcAdjust: Deserialize {}
 extension TcCall: Serialize {}
 @synthesize
 extension TcCall: Deserialize {}
+
+@synthesize
+extension TcLoopValue: Serialize {}
+@synthesize
+extension TcLoopValue: Deserialize {}
 
 @synthesize
 extension TcAllowance: Serialize {}

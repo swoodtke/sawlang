@@ -1,0 +1,10 @@
+// refuses: type.mismatch at 8:41
+// errors: 1
+// message: each of them has to give the loop's value, as `break value`
+// a `break` with no value beside a valued one in a `while { }`, which ends only by a `break`
+
+func main() {
+    var n = 0
+    let x = while { n += 1; if n == 3 { break }; if n == 5 { break n } }
+    print(x)
+}

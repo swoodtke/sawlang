@@ -1,0 +1,841 @@
+// probe: stated
+// about: a loop that gives a value and waits in its body: every loop form, each shape of `break`, driven to its end (SL-674)
+// speeds: -O0 -O2
+// prints: infinite 6 ok
+// prints: cond 16 ok
+// prints: whilelet 16 ok
+// prints: whilevar 16 ok
+// prints: chain 16 ok
+// prints: oldwhile 16 ok
+// prints: range 16 ok
+// prints: vector 16 ok
+// prints: owned 16 ok
+// prints: forvar 16 ok
+// prints: lending 16 ok
+// prints: oldfor 16 ok
+// prints: tuple 16 ok
+import std.task.*
+struct Count: NoCopy { n: Int }
+extension Count: Iterator {
+    type Item = Int
+    func next(&var self) -> Int? { if self.n == 5 { None } else { self.n += 1; self.n - 1 } }
+}
+
+struct Cells: NoCopy { cells: Vector<Int>, at: Int }
+extension Cells: LendingIterator {
+    type Item = Int
+    func next(&var self) borrows -> &var Int? {
+        if self.at == self.cells.len() { return None }
+        self.at += 1
+        lend self.cells[self.at - 1]
+    }
+}
+
+struct Board: NoCopy { cells: Vector<Int> }
+extension Board {
+    func look(&var self, i: Int) borrows -> &var Int? {
+        if i >= self.cells.len() { return None }
+        lend self.cells[i]
+    }
+}
+
+func text(n: Int) -> String { "v{n}" }
+func show(s: String?) -> String { if let t = s { t } else { "none" } }
+func relay(s: String?) -> String? { s }
+func relay_plain(s: String) -> String { s }
+
+func check(name: String, got: String?, want: String, failed: &var Int) {
+    if show(got) != want {
+        failed += 1
+        print("FAIL {name}: {show(got)}, wanted {want}")
+    }
+}
+
+func infinite_valued_let(target: Int) -> String {
+    var c = -1
+    let got = while { c += 1; let i = c; yield_now(); if i == target { break text(i) } }
+    got
+}
+
+func infinite_valued_argument(target: Int) -> String {
+    var c = -1
+    relay_plain(while { c += 1; let i = c; yield_now(); if i == target { break text(i) } })
+}
+
+func infinite_nested_let(target: Int) -> String {
+    var c = -1
+    let got = while { c += 1; let i = c; yield_now(); for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func infinite_nested_argument(target: Int) -> String {
+    var c = -1
+    relay_plain(while { c += 1; let i = c; yield_now(); for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } })
+}
+
+func infinite_inner_let(target: Int) -> String {
+    var c = -1
+    let got = while { c += 1; let i = c; yield_now(); let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func infinite_inner_argument(target: Int) -> String {
+    var c = -1
+    relay_plain(while { c += 1; let i = c; yield_now(); let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } })
+}
+
+func cond_valued_let(target: Int) -> String? {
+    var c = -1
+    let got = while c < 4 { c += 1; let i = c; yield_now(); if i == target { break text(i) } }
+    got
+}
+
+func cond_valued_argument(target: Int) -> String? {
+    var c = -1
+    relay(while c < 4 { c += 1; let i = c; yield_now(); if i == target { break text(i) } })
+}
+
+func cond_bare_let(target: Int) -> String? {
+    var c = -1
+    let got = while c < 4 { c += 1; let i = c; yield_now(); if i == target { break text(i) }; if i == 3 { break } }
+    got
+}
+
+func cond_bare_argument(target: Int) -> String? {
+    var c = -1
+    relay(while c < 4 { c += 1; let i = c; yield_now(); if i == target { break text(i) }; if i == 3 { break } })
+}
+
+func cond_nested_let(target: Int) -> String? {
+    var c = -1
+    let got = while c < 4 { c += 1; let i = c; yield_now(); for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func cond_nested_argument(target: Int) -> String? {
+    var c = -1
+    relay(while c < 4 { c += 1; let i = c; yield_now(); for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } })
+}
+
+func cond_inner_let(target: Int) -> String? {
+    var c = -1
+    let got = while c < 4 { c += 1; let i = c; yield_now(); let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func cond_inner_argument(target: Int) -> String? {
+    var c = -1
+    relay(while c < 4 { c += 1; let i = c; yield_now(); let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } })
+}
+
+func whilelet_valued_let(target: Int) -> String? {
+    var it = Count(n: 0)
+    let got = while let i = it.next() { yield_now(); if i == target { break text(i) } }
+    got
+}
+
+func whilelet_valued_argument(target: Int) -> String? {
+    var it = Count(n: 0)
+    relay(while let i = it.next() { yield_now(); if i == target { break text(i) } })
+}
+
+func whilelet_bare_let(target: Int) -> String? {
+    var it = Count(n: 0)
+    let got = while let i = it.next() { yield_now(); if i == target { break text(i) }; if i == 3 { break } }
+    got
+}
+
+func whilelet_bare_argument(target: Int) -> String? {
+    var it = Count(n: 0)
+    relay(while let i = it.next() { yield_now(); if i == target { break text(i) }; if i == 3 { break } })
+}
+
+func whilelet_nested_let(target: Int) -> String? {
+    var it = Count(n: 0)
+    let got = while let i = it.next() { yield_now(); for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func whilelet_nested_argument(target: Int) -> String? {
+    var it = Count(n: 0)
+    relay(while let i = it.next() { yield_now(); for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } })
+}
+
+func whilelet_inner_let(target: Int) -> String? {
+    var it = Count(n: 0)
+    let got = while let i = it.next() { yield_now(); let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func whilelet_inner_argument(target: Int) -> String? {
+    var it = Count(n: 0)
+    relay(while let i = it.next() { yield_now(); let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } })
+}
+
+func whilevar_valued_let(target: Int) -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    let got = while &var p = b.look(c + 1) { c += 1; let i = p; p += 1; yield_now(); if i == target { break text(i) } }
+    got
+}
+
+func whilevar_valued_argument(target: Int) -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    relay(while &var p = b.look(c + 1) { c += 1; let i = p; p += 1; yield_now(); if i == target { break text(i) } })
+}
+
+func whilevar_bare_let(target: Int) -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    let got = while &var p = b.look(c + 1) { c += 1; let i = p; p += 1; yield_now(); if i == target { break text(i) }; if i == 3 { break } }
+    got
+}
+
+func whilevar_bare_argument(target: Int) -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    relay(while &var p = b.look(c + 1) { c += 1; let i = p; p += 1; yield_now(); if i == target { break text(i) }; if i == 3 { break } })
+}
+
+func whilevar_nested_let(target: Int) -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    let got = while &var p = b.look(c + 1) { c += 1; let i = p; p += 1; yield_now(); for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func whilevar_nested_argument(target: Int) -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    relay(while &var p = b.look(c + 1) { c += 1; let i = p; p += 1; yield_now(); for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } })
+}
+
+func whilevar_inner_let(target: Int) -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    let got = while &var p = b.look(c + 1) { c += 1; let i = p; p += 1; yield_now(); let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func whilevar_inner_argument(target: Int) -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    relay(while &var p = b.look(c + 1) { c += 1; let i = p; p += 1; yield_now(); let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } })
+}
+
+func chain_valued_let(target: Int) -> String? {
+    var it = Count(n: 0)
+    let go = true
+    let got = while let i = it.next() && go { yield_now(); if i == target { break text(i) } }
+    got
+}
+
+func chain_valued_argument(target: Int) -> String? {
+    var it = Count(n: 0)
+    let go = true
+    relay(while let i = it.next() && go { yield_now(); if i == target { break text(i) } })
+}
+
+func chain_bare_let(target: Int) -> String? {
+    var it = Count(n: 0)
+    let go = true
+    let got = while let i = it.next() && go { yield_now(); if i == target { break text(i) }; if i == 3 { break } }
+    got
+}
+
+func chain_bare_argument(target: Int) -> String? {
+    var it = Count(n: 0)
+    let go = true
+    relay(while let i = it.next() && go { yield_now(); if i == target { break text(i) }; if i == 3 { break } })
+}
+
+func chain_nested_let(target: Int) -> String? {
+    var it = Count(n: 0)
+    let go = true
+    let got = while let i = it.next() && go { yield_now(); for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func chain_nested_argument(target: Int) -> String? {
+    var it = Count(n: 0)
+    let go = true
+    relay(while let i = it.next() && go { yield_now(); for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } })
+}
+
+func chain_inner_let(target: Int) -> String? {
+    var it = Count(n: 0)
+    let go = true
+    let got = while let i = it.next() && go { yield_now(); let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func chain_inner_argument(target: Int) -> String? {
+    var it = Count(n: 0)
+    let go = true
+    relay(while let i = it.next() && go { yield_now(); let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } })
+}
+
+func oldwhile_valued_let(target: Int) -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    let got = while borrow var p = b.look(c + 1) { c += 1; let i = p; p += 1; yield_now(); if i == target { break text(i) } }
+    got
+}
+
+func oldwhile_valued_argument(target: Int) -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    relay(while borrow var p = b.look(c + 1) { c += 1; let i = p; p += 1; yield_now(); if i == target { break text(i) } })
+}
+
+func oldwhile_bare_let(target: Int) -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    let got = while borrow var p = b.look(c + 1) { c += 1; let i = p; p += 1; yield_now(); if i == target { break text(i) }; if i == 3 { break } }
+    got
+}
+
+func oldwhile_bare_argument(target: Int) -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    relay(while borrow var p = b.look(c + 1) { c += 1; let i = p; p += 1; yield_now(); if i == target { break text(i) }; if i == 3 { break } })
+}
+
+func oldwhile_nested_let(target: Int) -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    let got = while borrow var p = b.look(c + 1) { c += 1; let i = p; p += 1; yield_now(); for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func oldwhile_nested_argument(target: Int) -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    relay(while borrow var p = b.look(c + 1) { c += 1; let i = p; p += 1; yield_now(); for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } })
+}
+
+func oldwhile_inner_let(target: Int) -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    let got = while borrow var p = b.look(c + 1) { c += 1; let i = p; p += 1; yield_now(); let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func oldwhile_inner_argument(target: Int) -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    relay(while borrow var p = b.look(c + 1) { c += 1; let i = p; p += 1; yield_now(); let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } })
+}
+
+func range_valued_let(target: Int) -> String? {
+    let got = for i in 0..5 { yield_now(); if i == target { break text(i) } }
+    got
+}
+
+func range_valued_argument(target: Int) -> String? {
+    relay(for i in 0..5 { yield_now(); if i == target { break text(i) } })
+}
+
+func range_bare_let(target: Int) -> String? {
+    let got = for i in 0..5 { yield_now(); if i == target { break text(i) }; if i == 3 { break } }
+    got
+}
+
+func range_bare_argument(target: Int) -> String? {
+    relay(for i in 0..5 { yield_now(); if i == target { break text(i) }; if i == 3 { break } })
+}
+
+func range_nested_let(target: Int) -> String? {
+    let got = for i in 0..5 { yield_now(); for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func range_nested_argument(target: Int) -> String? {
+    relay(for i in 0..5 { yield_now(); for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } })
+}
+
+func range_inner_let(target: Int) -> String? {
+    let got = for i in 0..5 { yield_now(); let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func range_inner_argument(target: Int) -> String? {
+    relay(for i in 0..5 { yield_now(); let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } })
+}
+
+func vector_valued_let(target: Int) -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    let got = for i in v { yield_now(); if i == target { break text(i) } }
+    got
+}
+
+func vector_valued_argument(target: Int) -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    relay(for i in v { yield_now(); if i == target { break text(i) } })
+}
+
+func vector_bare_let(target: Int) -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    let got = for i in v { yield_now(); if i == target { break text(i) }; if i == 3 { break } }
+    got
+}
+
+func vector_bare_argument(target: Int) -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    relay(for i in v { yield_now(); if i == target { break text(i) }; if i == 3 { break } })
+}
+
+func vector_nested_let(target: Int) -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    let got = for i in v { yield_now(); for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func vector_nested_argument(target: Int) -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    relay(for i in v { yield_now(); for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } })
+}
+
+func vector_inner_let(target: Int) -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    let got = for i in v { yield_now(); let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func vector_inner_argument(target: Int) -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    relay(for i in v { yield_now(); let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } })
+}
+
+func owned_valued_let(target: Int) -> String? {
+    let got = for i in Count(n: 0) { yield_now(); if i == target { break text(i) } }
+    got
+}
+
+func owned_valued_argument(target: Int) -> String? {
+    relay(for i in Count(n: 0) { yield_now(); if i == target { break text(i) } })
+}
+
+func owned_bare_let(target: Int) -> String? {
+    let got = for i in Count(n: 0) { yield_now(); if i == target { break text(i) }; if i == 3 { break } }
+    got
+}
+
+func owned_bare_argument(target: Int) -> String? {
+    relay(for i in Count(n: 0) { yield_now(); if i == target { break text(i) }; if i == 3 { break } })
+}
+
+func owned_nested_let(target: Int) -> String? {
+    let got = for i in Count(n: 0) { yield_now(); for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func owned_nested_argument(target: Int) -> String? {
+    relay(for i in Count(n: 0) { yield_now(); for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } })
+}
+
+func owned_inner_let(target: Int) -> String? {
+    let got = for i in Count(n: 0) { yield_now(); let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func owned_inner_argument(target: Int) -> String? {
+    relay(for i in Count(n: 0) { yield_now(); let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } })
+}
+
+func forvar_valued_let(target: Int) -> String? {
+    let got = for var j in Count(n: 0) { let i = j; j += 1; yield_now(); if i == target { break text(i) } }
+    got
+}
+
+func forvar_valued_argument(target: Int) -> String? {
+    relay(for var j in Count(n: 0) { let i = j; j += 1; yield_now(); if i == target { break text(i) } })
+}
+
+func forvar_bare_let(target: Int) -> String? {
+    let got = for var j in Count(n: 0) { let i = j; j += 1; yield_now(); if i == target { break text(i) }; if i == 3 { break } }
+    got
+}
+
+func forvar_bare_argument(target: Int) -> String? {
+    relay(for var j in Count(n: 0) { let i = j; j += 1; yield_now(); if i == target { break text(i) }; if i == 3 { break } })
+}
+
+func forvar_nested_let(target: Int) -> String? {
+    let got = for var j in Count(n: 0) { let i = j; j += 1; yield_now(); for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func forvar_nested_argument(target: Int) -> String? {
+    relay(for var j in Count(n: 0) { let i = j; j += 1; yield_now(); for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } })
+}
+
+func forvar_inner_let(target: Int) -> String? {
+    let got = for var j in Count(n: 0) { let i = j; j += 1; yield_now(); let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func forvar_inner_argument(target: Int) -> String? {
+    relay(for var j in Count(n: 0) { let i = j; j += 1; yield_now(); let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } })
+}
+
+func lending_valued_let(target: Int) -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    let got = for &var p in it { let i = p; p += 1; yield_now(); if i == target { break text(i) } }
+    got
+}
+
+func lending_valued_argument(target: Int) -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    relay(for &var p in it { let i = p; p += 1; yield_now(); if i == target { break text(i) } })
+}
+
+func lending_bare_let(target: Int) -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    let got = for &var p in it { let i = p; p += 1; yield_now(); if i == target { break text(i) }; if i == 3 { break } }
+    got
+}
+
+func lending_bare_argument(target: Int) -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    relay(for &var p in it { let i = p; p += 1; yield_now(); if i == target { break text(i) }; if i == 3 { break } })
+}
+
+func lending_nested_let(target: Int) -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    let got = for &var p in it { let i = p; p += 1; yield_now(); for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func lending_nested_argument(target: Int) -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    relay(for &var p in it { let i = p; p += 1; yield_now(); for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } })
+}
+
+func lending_inner_let(target: Int) -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    let got = for &var p in it { let i = p; p += 1; yield_now(); let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func lending_inner_argument(target: Int) -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    relay(for &var p in it { let i = p; p += 1; yield_now(); let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } })
+}
+
+func oldfor_valued_let(target: Int) -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    let got = for borrow var p in it { let i = p; p += 1; yield_now(); if i == target { break text(i) } }
+    got
+}
+
+func oldfor_valued_argument(target: Int) -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    relay(for borrow var p in it { let i = p; p += 1; yield_now(); if i == target { break text(i) } })
+}
+
+func oldfor_bare_let(target: Int) -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    let got = for borrow var p in it { let i = p; p += 1; yield_now(); if i == target { break text(i) }; if i == 3 { break } }
+    got
+}
+
+func oldfor_bare_argument(target: Int) -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    relay(for borrow var p in it { let i = p; p += 1; yield_now(); if i == target { break text(i) }; if i == 3 { break } })
+}
+
+func oldfor_nested_let(target: Int) -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    let got = for borrow var p in it { let i = p; p += 1; yield_now(); for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func oldfor_nested_argument(target: Int) -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    relay(for borrow var p in it { let i = p; p += 1; yield_now(); for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } })
+}
+
+func oldfor_inner_let(target: Int) -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    let got = for borrow var p in it { let i = p; p += 1; yield_now(); let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func oldfor_inner_argument(target: Int) -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    relay(for borrow var p in it { let i = p; p += 1; yield_now(); let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } })
+}
+
+func tuple_valued_let(target: Int) -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    let got = for (i, _) in v.enumerated() { yield_now(); if i == target { break text(i) } }
+    got
+}
+
+func tuple_valued_argument(target: Int) -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    relay(for (i, _) in v.enumerated() { yield_now(); if i == target { break text(i) } })
+}
+
+func tuple_bare_let(target: Int) -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    let got = for (i, _) in v.enumerated() { yield_now(); if i == target { break text(i) }; if i == 3 { break } }
+    got
+}
+
+func tuple_bare_argument(target: Int) -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    relay(for (i, _) in v.enumerated() { yield_now(); if i == target { break text(i) }; if i == 3 { break } })
+}
+
+func tuple_nested_let(target: Int) -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    let got = for (i, _) in v.enumerated() { yield_now(); for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func tuple_nested_argument(target: Int) -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    relay(for (i, _) in v.enumerated() { yield_now(); for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } })
+}
+
+func tuple_inner_let(target: Int) -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    let got = for (i, _) in v.enumerated() { yield_now(); let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func tuple_inner_argument(target: Int) -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    relay(for (i, _) in v.enumerated() { yield_now(); let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } })
+}
+
+func main() {
+    var failed = 0
+    failed = 0
+    check("infinite_valued_let 2", __saw_drive(infinite_valued_let(2)), "v2", &var failed)
+    check("infinite_valued_argument 2", __saw_drive(infinite_valued_argument(2)), "v2", &var failed)
+    check("infinite_nested_let 2", __saw_drive(infinite_nested_let(2)), "v2", &var failed)
+    check("infinite_nested_argument 2", __saw_drive(infinite_nested_argument(2)), "v2", &var failed)
+    check("infinite_inner_let 2", __saw_drive(infinite_inner_let(2)), "v2", &var failed)
+    check("infinite_inner_argument 2", __saw_drive(infinite_inner_argument(2)), "v2", &var failed)
+    if failed == 0 { print("infinite 6 ok") } else { print("infinite {failed} failed") }
+    failed = 0
+    check("cond_valued_let 2", __saw_drive(cond_valued_let(2)), "v2", &var failed)
+    check("cond_valued_let 7", __saw_drive(cond_valued_let(7)), "none", &var failed)
+    check("cond_valued_argument 2", __saw_drive(cond_valued_argument(2)), "v2", &var failed)
+    check("cond_valued_argument 7", __saw_drive(cond_valued_argument(7)), "none", &var failed)
+    check("cond_bare_let 2", __saw_drive(cond_bare_let(2)), "v2", &var failed)
+    check("cond_bare_let 7", __saw_drive(cond_bare_let(7)), "none", &var failed)
+    check("cond_bare_argument 2", __saw_drive(cond_bare_argument(2)), "v2", &var failed)
+    check("cond_bare_argument 7", __saw_drive(cond_bare_argument(7)), "none", &var failed)
+    check("cond_nested_let 2", __saw_drive(cond_nested_let(2)), "v2", &var failed)
+    check("cond_nested_let 7", __saw_drive(cond_nested_let(7)), "none", &var failed)
+    check("cond_nested_argument 2", __saw_drive(cond_nested_argument(2)), "v2", &var failed)
+    check("cond_nested_argument 7", __saw_drive(cond_nested_argument(7)), "none", &var failed)
+    check("cond_inner_let 2", __saw_drive(cond_inner_let(2)), "v2", &var failed)
+    check("cond_inner_let 7", __saw_drive(cond_inner_let(7)), "none", &var failed)
+    check("cond_inner_argument 2", __saw_drive(cond_inner_argument(2)), "v2", &var failed)
+    check("cond_inner_argument 7", __saw_drive(cond_inner_argument(7)), "none", &var failed)
+    if failed == 0 { print("cond 16 ok") } else { print("cond {failed} failed") }
+    failed = 0
+    check("whilelet_valued_let 2", __saw_drive(whilelet_valued_let(2)), "v2", &var failed)
+    check("whilelet_valued_let 7", __saw_drive(whilelet_valued_let(7)), "none", &var failed)
+    check("whilelet_valued_argument 2", __saw_drive(whilelet_valued_argument(2)), "v2", &var failed)
+    check("whilelet_valued_argument 7", __saw_drive(whilelet_valued_argument(7)), "none", &var failed)
+    check("whilelet_bare_let 2", __saw_drive(whilelet_bare_let(2)), "v2", &var failed)
+    check("whilelet_bare_let 7", __saw_drive(whilelet_bare_let(7)), "none", &var failed)
+    check("whilelet_bare_argument 2", __saw_drive(whilelet_bare_argument(2)), "v2", &var failed)
+    check("whilelet_bare_argument 7", __saw_drive(whilelet_bare_argument(7)), "none", &var failed)
+    check("whilelet_nested_let 2", __saw_drive(whilelet_nested_let(2)), "v2", &var failed)
+    check("whilelet_nested_let 7", __saw_drive(whilelet_nested_let(7)), "none", &var failed)
+    check("whilelet_nested_argument 2", __saw_drive(whilelet_nested_argument(2)), "v2", &var failed)
+    check("whilelet_nested_argument 7", __saw_drive(whilelet_nested_argument(7)), "none", &var failed)
+    check("whilelet_inner_let 2", __saw_drive(whilelet_inner_let(2)), "v2", &var failed)
+    check("whilelet_inner_let 7", __saw_drive(whilelet_inner_let(7)), "none", &var failed)
+    check("whilelet_inner_argument 2", __saw_drive(whilelet_inner_argument(2)), "v2", &var failed)
+    check("whilelet_inner_argument 7", __saw_drive(whilelet_inner_argument(7)), "none", &var failed)
+    if failed == 0 { print("whilelet 16 ok") } else { print("whilelet {failed} failed") }
+    failed = 0
+    check("whilevar_valued_let 2", __saw_drive(whilevar_valued_let(2)), "v2", &var failed)
+    check("whilevar_valued_let 7", __saw_drive(whilevar_valued_let(7)), "none", &var failed)
+    check("whilevar_valued_argument 2", __saw_drive(whilevar_valued_argument(2)), "v2", &var failed)
+    check("whilevar_valued_argument 7", __saw_drive(whilevar_valued_argument(7)), "none", &var failed)
+    check("whilevar_bare_let 2", __saw_drive(whilevar_bare_let(2)), "v2", &var failed)
+    check("whilevar_bare_let 7", __saw_drive(whilevar_bare_let(7)), "none", &var failed)
+    check("whilevar_bare_argument 2", __saw_drive(whilevar_bare_argument(2)), "v2", &var failed)
+    check("whilevar_bare_argument 7", __saw_drive(whilevar_bare_argument(7)), "none", &var failed)
+    check("whilevar_nested_let 2", __saw_drive(whilevar_nested_let(2)), "v2", &var failed)
+    check("whilevar_nested_let 7", __saw_drive(whilevar_nested_let(7)), "none", &var failed)
+    check("whilevar_nested_argument 2", __saw_drive(whilevar_nested_argument(2)), "v2", &var failed)
+    check("whilevar_nested_argument 7", __saw_drive(whilevar_nested_argument(7)), "none", &var failed)
+    check("whilevar_inner_let 2", __saw_drive(whilevar_inner_let(2)), "v2", &var failed)
+    check("whilevar_inner_let 7", __saw_drive(whilevar_inner_let(7)), "none", &var failed)
+    check("whilevar_inner_argument 2", __saw_drive(whilevar_inner_argument(2)), "v2", &var failed)
+    check("whilevar_inner_argument 7", __saw_drive(whilevar_inner_argument(7)), "none", &var failed)
+    if failed == 0 { print("whilevar 16 ok") } else { print("whilevar {failed} failed") }
+    failed = 0
+    check("chain_valued_let 2", __saw_drive(chain_valued_let(2)), "v2", &var failed)
+    check("chain_valued_let 7", __saw_drive(chain_valued_let(7)), "none", &var failed)
+    check("chain_valued_argument 2", __saw_drive(chain_valued_argument(2)), "v2", &var failed)
+    check("chain_valued_argument 7", __saw_drive(chain_valued_argument(7)), "none", &var failed)
+    check("chain_bare_let 2", __saw_drive(chain_bare_let(2)), "v2", &var failed)
+    check("chain_bare_let 7", __saw_drive(chain_bare_let(7)), "none", &var failed)
+    check("chain_bare_argument 2", __saw_drive(chain_bare_argument(2)), "v2", &var failed)
+    check("chain_bare_argument 7", __saw_drive(chain_bare_argument(7)), "none", &var failed)
+    check("chain_nested_let 2", __saw_drive(chain_nested_let(2)), "v2", &var failed)
+    check("chain_nested_let 7", __saw_drive(chain_nested_let(7)), "none", &var failed)
+    check("chain_nested_argument 2", __saw_drive(chain_nested_argument(2)), "v2", &var failed)
+    check("chain_nested_argument 7", __saw_drive(chain_nested_argument(7)), "none", &var failed)
+    check("chain_inner_let 2", __saw_drive(chain_inner_let(2)), "v2", &var failed)
+    check("chain_inner_let 7", __saw_drive(chain_inner_let(7)), "none", &var failed)
+    check("chain_inner_argument 2", __saw_drive(chain_inner_argument(2)), "v2", &var failed)
+    check("chain_inner_argument 7", __saw_drive(chain_inner_argument(7)), "none", &var failed)
+    if failed == 0 { print("chain 16 ok") } else { print("chain {failed} failed") }
+    failed = 0
+    check("oldwhile_valued_let 2", __saw_drive(oldwhile_valued_let(2)), "v2", &var failed)
+    check("oldwhile_valued_let 7", __saw_drive(oldwhile_valued_let(7)), "none", &var failed)
+    check("oldwhile_valued_argument 2", __saw_drive(oldwhile_valued_argument(2)), "v2", &var failed)
+    check("oldwhile_valued_argument 7", __saw_drive(oldwhile_valued_argument(7)), "none", &var failed)
+    check("oldwhile_bare_let 2", __saw_drive(oldwhile_bare_let(2)), "v2", &var failed)
+    check("oldwhile_bare_let 7", __saw_drive(oldwhile_bare_let(7)), "none", &var failed)
+    check("oldwhile_bare_argument 2", __saw_drive(oldwhile_bare_argument(2)), "v2", &var failed)
+    check("oldwhile_bare_argument 7", __saw_drive(oldwhile_bare_argument(7)), "none", &var failed)
+    check("oldwhile_nested_let 2", __saw_drive(oldwhile_nested_let(2)), "v2", &var failed)
+    check("oldwhile_nested_let 7", __saw_drive(oldwhile_nested_let(7)), "none", &var failed)
+    check("oldwhile_nested_argument 2", __saw_drive(oldwhile_nested_argument(2)), "v2", &var failed)
+    check("oldwhile_nested_argument 7", __saw_drive(oldwhile_nested_argument(7)), "none", &var failed)
+    check("oldwhile_inner_let 2", __saw_drive(oldwhile_inner_let(2)), "v2", &var failed)
+    check("oldwhile_inner_let 7", __saw_drive(oldwhile_inner_let(7)), "none", &var failed)
+    check("oldwhile_inner_argument 2", __saw_drive(oldwhile_inner_argument(2)), "v2", &var failed)
+    check("oldwhile_inner_argument 7", __saw_drive(oldwhile_inner_argument(7)), "none", &var failed)
+    if failed == 0 { print("oldwhile 16 ok") } else { print("oldwhile {failed} failed") }
+    failed = 0
+    check("range_valued_let 2", __saw_drive(range_valued_let(2)), "v2", &var failed)
+    check("range_valued_let 7", __saw_drive(range_valued_let(7)), "none", &var failed)
+    check("range_valued_argument 2", __saw_drive(range_valued_argument(2)), "v2", &var failed)
+    check("range_valued_argument 7", __saw_drive(range_valued_argument(7)), "none", &var failed)
+    check("range_bare_let 2", __saw_drive(range_bare_let(2)), "v2", &var failed)
+    check("range_bare_let 7", __saw_drive(range_bare_let(7)), "none", &var failed)
+    check("range_bare_argument 2", __saw_drive(range_bare_argument(2)), "v2", &var failed)
+    check("range_bare_argument 7", __saw_drive(range_bare_argument(7)), "none", &var failed)
+    check("range_nested_let 2", __saw_drive(range_nested_let(2)), "v2", &var failed)
+    check("range_nested_let 7", __saw_drive(range_nested_let(7)), "none", &var failed)
+    check("range_nested_argument 2", __saw_drive(range_nested_argument(2)), "v2", &var failed)
+    check("range_nested_argument 7", __saw_drive(range_nested_argument(7)), "none", &var failed)
+    check("range_inner_let 2", __saw_drive(range_inner_let(2)), "v2", &var failed)
+    check("range_inner_let 7", __saw_drive(range_inner_let(7)), "none", &var failed)
+    check("range_inner_argument 2", __saw_drive(range_inner_argument(2)), "v2", &var failed)
+    check("range_inner_argument 7", __saw_drive(range_inner_argument(7)), "none", &var failed)
+    if failed == 0 { print("range 16 ok") } else { print("range {failed} failed") }
+    failed = 0
+    check("vector_valued_let 2", __saw_drive(vector_valued_let(2)), "v2", &var failed)
+    check("vector_valued_let 7", __saw_drive(vector_valued_let(7)), "none", &var failed)
+    check("vector_valued_argument 2", __saw_drive(vector_valued_argument(2)), "v2", &var failed)
+    check("vector_valued_argument 7", __saw_drive(vector_valued_argument(7)), "none", &var failed)
+    check("vector_bare_let 2", __saw_drive(vector_bare_let(2)), "v2", &var failed)
+    check("vector_bare_let 7", __saw_drive(vector_bare_let(7)), "none", &var failed)
+    check("vector_bare_argument 2", __saw_drive(vector_bare_argument(2)), "v2", &var failed)
+    check("vector_bare_argument 7", __saw_drive(vector_bare_argument(7)), "none", &var failed)
+    check("vector_nested_let 2", __saw_drive(vector_nested_let(2)), "v2", &var failed)
+    check("vector_nested_let 7", __saw_drive(vector_nested_let(7)), "none", &var failed)
+    check("vector_nested_argument 2", __saw_drive(vector_nested_argument(2)), "v2", &var failed)
+    check("vector_nested_argument 7", __saw_drive(vector_nested_argument(7)), "none", &var failed)
+    check("vector_inner_let 2", __saw_drive(vector_inner_let(2)), "v2", &var failed)
+    check("vector_inner_let 7", __saw_drive(vector_inner_let(7)), "none", &var failed)
+    check("vector_inner_argument 2", __saw_drive(vector_inner_argument(2)), "v2", &var failed)
+    check("vector_inner_argument 7", __saw_drive(vector_inner_argument(7)), "none", &var failed)
+    if failed == 0 { print("vector 16 ok") } else { print("vector {failed} failed") }
+    failed = 0
+    check("owned_valued_let 2", __saw_drive(owned_valued_let(2)), "v2", &var failed)
+    check("owned_valued_let 7", __saw_drive(owned_valued_let(7)), "none", &var failed)
+    check("owned_valued_argument 2", __saw_drive(owned_valued_argument(2)), "v2", &var failed)
+    check("owned_valued_argument 7", __saw_drive(owned_valued_argument(7)), "none", &var failed)
+    check("owned_bare_let 2", __saw_drive(owned_bare_let(2)), "v2", &var failed)
+    check("owned_bare_let 7", __saw_drive(owned_bare_let(7)), "none", &var failed)
+    check("owned_bare_argument 2", __saw_drive(owned_bare_argument(2)), "v2", &var failed)
+    check("owned_bare_argument 7", __saw_drive(owned_bare_argument(7)), "none", &var failed)
+    check("owned_nested_let 2", __saw_drive(owned_nested_let(2)), "v2", &var failed)
+    check("owned_nested_let 7", __saw_drive(owned_nested_let(7)), "none", &var failed)
+    check("owned_nested_argument 2", __saw_drive(owned_nested_argument(2)), "v2", &var failed)
+    check("owned_nested_argument 7", __saw_drive(owned_nested_argument(7)), "none", &var failed)
+    check("owned_inner_let 2", __saw_drive(owned_inner_let(2)), "v2", &var failed)
+    check("owned_inner_let 7", __saw_drive(owned_inner_let(7)), "none", &var failed)
+    check("owned_inner_argument 2", __saw_drive(owned_inner_argument(2)), "v2", &var failed)
+    check("owned_inner_argument 7", __saw_drive(owned_inner_argument(7)), "none", &var failed)
+    if failed == 0 { print("owned 16 ok") } else { print("owned {failed} failed") }
+    failed = 0
+    check("forvar_valued_let 2", __saw_drive(forvar_valued_let(2)), "v2", &var failed)
+    check("forvar_valued_let 7", __saw_drive(forvar_valued_let(7)), "none", &var failed)
+    check("forvar_valued_argument 2", __saw_drive(forvar_valued_argument(2)), "v2", &var failed)
+    check("forvar_valued_argument 7", __saw_drive(forvar_valued_argument(7)), "none", &var failed)
+    check("forvar_bare_let 2", __saw_drive(forvar_bare_let(2)), "v2", &var failed)
+    check("forvar_bare_let 7", __saw_drive(forvar_bare_let(7)), "none", &var failed)
+    check("forvar_bare_argument 2", __saw_drive(forvar_bare_argument(2)), "v2", &var failed)
+    check("forvar_bare_argument 7", __saw_drive(forvar_bare_argument(7)), "none", &var failed)
+    check("forvar_nested_let 2", __saw_drive(forvar_nested_let(2)), "v2", &var failed)
+    check("forvar_nested_let 7", __saw_drive(forvar_nested_let(7)), "none", &var failed)
+    check("forvar_nested_argument 2", __saw_drive(forvar_nested_argument(2)), "v2", &var failed)
+    check("forvar_nested_argument 7", __saw_drive(forvar_nested_argument(7)), "none", &var failed)
+    check("forvar_inner_let 2", __saw_drive(forvar_inner_let(2)), "v2", &var failed)
+    check("forvar_inner_let 7", __saw_drive(forvar_inner_let(7)), "none", &var failed)
+    check("forvar_inner_argument 2", __saw_drive(forvar_inner_argument(2)), "v2", &var failed)
+    check("forvar_inner_argument 7", __saw_drive(forvar_inner_argument(7)), "none", &var failed)
+    if failed == 0 { print("forvar 16 ok") } else { print("forvar {failed} failed") }
+    failed = 0
+    check("lending_valued_let 2", __saw_drive(lending_valued_let(2)), "v2", &var failed)
+    check("lending_valued_let 7", __saw_drive(lending_valued_let(7)), "none", &var failed)
+    check("lending_valued_argument 2", __saw_drive(lending_valued_argument(2)), "v2", &var failed)
+    check("lending_valued_argument 7", __saw_drive(lending_valued_argument(7)), "none", &var failed)
+    check("lending_bare_let 2", __saw_drive(lending_bare_let(2)), "v2", &var failed)
+    check("lending_bare_let 7", __saw_drive(lending_bare_let(7)), "none", &var failed)
+    check("lending_bare_argument 2", __saw_drive(lending_bare_argument(2)), "v2", &var failed)
+    check("lending_bare_argument 7", __saw_drive(lending_bare_argument(7)), "none", &var failed)
+    check("lending_nested_let 2", __saw_drive(lending_nested_let(2)), "v2", &var failed)
+    check("lending_nested_let 7", __saw_drive(lending_nested_let(7)), "none", &var failed)
+    check("lending_nested_argument 2", __saw_drive(lending_nested_argument(2)), "v2", &var failed)
+    check("lending_nested_argument 7", __saw_drive(lending_nested_argument(7)), "none", &var failed)
+    check("lending_inner_let 2", __saw_drive(lending_inner_let(2)), "v2", &var failed)
+    check("lending_inner_let 7", __saw_drive(lending_inner_let(7)), "none", &var failed)
+    check("lending_inner_argument 2", __saw_drive(lending_inner_argument(2)), "v2", &var failed)
+    check("lending_inner_argument 7", __saw_drive(lending_inner_argument(7)), "none", &var failed)
+    if failed == 0 { print("lending 16 ok") } else { print("lending {failed} failed") }
+    failed = 0
+    check("oldfor_valued_let 2", __saw_drive(oldfor_valued_let(2)), "v2", &var failed)
+    check("oldfor_valued_let 7", __saw_drive(oldfor_valued_let(7)), "none", &var failed)
+    check("oldfor_valued_argument 2", __saw_drive(oldfor_valued_argument(2)), "v2", &var failed)
+    check("oldfor_valued_argument 7", __saw_drive(oldfor_valued_argument(7)), "none", &var failed)
+    check("oldfor_bare_let 2", __saw_drive(oldfor_bare_let(2)), "v2", &var failed)
+    check("oldfor_bare_let 7", __saw_drive(oldfor_bare_let(7)), "none", &var failed)
+    check("oldfor_bare_argument 2", __saw_drive(oldfor_bare_argument(2)), "v2", &var failed)
+    check("oldfor_bare_argument 7", __saw_drive(oldfor_bare_argument(7)), "none", &var failed)
+    check("oldfor_nested_let 2", __saw_drive(oldfor_nested_let(2)), "v2", &var failed)
+    check("oldfor_nested_let 7", __saw_drive(oldfor_nested_let(7)), "none", &var failed)
+    check("oldfor_nested_argument 2", __saw_drive(oldfor_nested_argument(2)), "v2", &var failed)
+    check("oldfor_nested_argument 7", __saw_drive(oldfor_nested_argument(7)), "none", &var failed)
+    check("oldfor_inner_let 2", __saw_drive(oldfor_inner_let(2)), "v2", &var failed)
+    check("oldfor_inner_let 7", __saw_drive(oldfor_inner_let(7)), "none", &var failed)
+    check("oldfor_inner_argument 2", __saw_drive(oldfor_inner_argument(2)), "v2", &var failed)
+    check("oldfor_inner_argument 7", __saw_drive(oldfor_inner_argument(7)), "none", &var failed)
+    if failed == 0 { print("oldfor 16 ok") } else { print("oldfor {failed} failed") }
+    failed = 0
+    check("tuple_valued_let 2", __saw_drive(tuple_valued_let(2)), "v2", &var failed)
+    check("tuple_valued_let 7", __saw_drive(tuple_valued_let(7)), "none", &var failed)
+    check("tuple_valued_argument 2", __saw_drive(tuple_valued_argument(2)), "v2", &var failed)
+    check("tuple_valued_argument 7", __saw_drive(tuple_valued_argument(7)), "none", &var failed)
+    check("tuple_bare_let 2", __saw_drive(tuple_bare_let(2)), "v2", &var failed)
+    check("tuple_bare_let 7", __saw_drive(tuple_bare_let(7)), "none", &var failed)
+    check("tuple_bare_argument 2", __saw_drive(tuple_bare_argument(2)), "v2", &var failed)
+    check("tuple_bare_argument 7", __saw_drive(tuple_bare_argument(7)), "none", &var failed)
+    check("tuple_nested_let 2", __saw_drive(tuple_nested_let(2)), "v2", &var failed)
+    check("tuple_nested_let 7", __saw_drive(tuple_nested_let(7)), "none", &var failed)
+    check("tuple_nested_argument 2", __saw_drive(tuple_nested_argument(2)), "v2", &var failed)
+    check("tuple_nested_argument 7", __saw_drive(tuple_nested_argument(7)), "none", &var failed)
+    check("tuple_inner_let 2", __saw_drive(tuple_inner_let(2)), "v2", &var failed)
+    check("tuple_inner_let 7", __saw_drive(tuple_inner_let(7)), "none", &var failed)
+    check("tuple_inner_argument 2", __saw_drive(tuple_inner_argument(2)), "v2", &var failed)
+    check("tuple_inner_argument 7", __saw_drive(tuple_inner_argument(7)), "none", &var failed)
+    if failed == 0 { print("tuple 16 ok") } else { print("tuple {failed} failed") }
+}

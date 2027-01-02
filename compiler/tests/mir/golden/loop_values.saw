@@ -1,0 +1,130 @@
+// A loop that gives a value (SL-674): one loop for each function that lowers
+// one, each with a valued `break` and a plain one. The value goes into the
+// loop's place before the exits of the scopes inside the loop, and the edge of
+// a loop that runs out writes `None` into it first.
+
+struct Board: NoCopy {
+    cells: Vector<Int>
+}
+
+extension Board {
+    func look(&var self, i: Int) borrows -> &var Int? {
+        if i >= self.cells.len() { return None }
+        lend self.cells[i]
+    }
+}
+
+struct Cells: NoCopy {
+    cells: Vector<Int>
+    at: Int
+}
+
+extension Cells: LendingIterator {
+    type Item = Int
+    func next(&var self) borrows -> &var Int? {
+        if self.at == self.cells.len() { return None }
+        self.at += 1
+        lend self.cells[self.at - 1]
+    }
+}
+
+struct Res: NoCopy {
+    id: Int
+}
+
+extension Res {
+    func deinit(&var self) {}
+}
+
+// lower_while: a condition, and none.
+func while_condition(n: Int) -> Int? {
+    var i = 0
+    while i < n {
+        i += 1
+        if i == 3 { break i }
+        if i == 7 { break }
+    }
+}
+
+func while_infinite(n: Int) -> Int {
+    while {
+        if n > 0 { break n }
+    }
+}
+
+// lower_while_chain.
+func present(n: Int) -> Int? { n }
+
+func while_chain(n: Int, go: Bool) -> Int? {
+    var i = 0
+    while let k = present(i) && go {
+        i += 1
+        if k == n { break k }
+        if k == 9 { break }
+    }
+}
+
+// lower_while_binding, over a value and over a lend.
+func while_let(stack: &var Vector<Int>) -> Int? {
+    while let top = stack.pop() {
+        if top == 2 { break top }
+        if top == 9 { break }
+    }
+}
+
+func while_lend(board: &var Board) -> Int? {
+    var i = 0
+    while &var x = board.look(i) {
+        if x == 2 { break x }
+        if x == 9 { break }
+        i += 1
+    }
+}
+
+// lower_for, by a name and by a tuple.
+func for_name(n: Int) -> Int? {
+    for i in 0..n {
+        if i == 2 { break i }
+        if i == 9 { break }
+    }
+}
+
+func for_tuple(v: &Vector<Int>) -> Int? {
+    for (i, x) in v.enumerated() {
+        if x == 2 { break i }
+        if x == 9 { break }
+    }
+}
+
+// lower_lending_for.
+func for_lending(it: &var Cells) -> Int? {
+    for &var p in it {
+        if p == 2 { break p }
+        if p == 9 { break }
+    }
+}
+
+// A value that leaves past two locals of the body.
+func past_locals(n: Int) -> Res? {
+    for i in 0..n {
+        let first = Res(id: i)
+        let second = Res(id: i + 1)
+        if second.id == n { break move first }
+    }
+}
+
+func main() {
+    var stack: Vector<Int> = [1, 2]
+    var board = Board(cells: [1, 2])
+    var it = Cells(cells: [1, 2], at: 0)
+    let v: Vector<Int> = [1, 2]
+    print(while_condition(4) ?? 0)
+    print(while_infinite(1))
+    print(while_chain(2, true) ?? 0)
+    print(while_let(&var stack) ?? 0)
+    print(while_lend(&var board) ?? 0)
+    print(for_name(4) ?? 0)
+    print(for_tuple(&v) ?? 0)
+    print(for_lending(&var it) ?? 0)
+    print(past_locals(3)!.id)
+}

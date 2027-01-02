@@ -35,6 +35,8 @@ public struct MirLoop {
     yields: Bool
     // The loop's node, which its budget points carry.
     node: Int
+    // Where the loop's value goes, or -1 when it has none or nothing reads it.
+    dest: Int
 }
 
 // A `try` block being lowered: the block its catch block starts at, the

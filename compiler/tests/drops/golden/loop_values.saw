@@ -1,0 +1,64 @@
+// A NoCopy value a `break` gives a loop leaves past the locals of the body and
+// the window it was read through: the value is made first, each local and the
+// window then end as a `return`'s do, and the value is dropped once, by the
+// loop's owner. A loop that runs out writes `None`, and drops what the
+// iterator still held.
+
+struct Res { id: Int }
+extension Res: NoCopy {}
+
+struct Board { cells: Vector<Int> }
+extension Board: NoCopy {}
+
+extension Board {
+    func at(&var self, i: Int) borrows -> &var Int {
+        lend self.cells[i]
+    }
+}
+
+struct Queue { jobs: Vector<Res> }
+extension Queue: NoCopy {}
+
+extension Queue: Iterator {
+    type Item = Res
+    func next(&var self) -> Res? { self.jobs.pop() }
+}
+
+// Two locals, the second moved out.
+func past_two_locals(n: Int) -> Res {
+    while {
+        let first = Res(id: n)
+        let second = Res(id: n + 1)
+        if first.id == 3 { break move second }
+    }
+}
+
+// A window the value's part was read through, and a local after it.
+func past_a_window(board: &var Board) -> Int {
+    while {
+        let local = Res(id: 1)
+        borrow var cell = board.at(0) {
+            let held = Res(id: 2)
+            cell += local.id + held.id
+            break cell
+        }
+    }
+}
+
+// An owning iterator: the item moves out, the rest of the queue ends with the
+// loop, and a loop that finds nothing gives `None`.
+func find(queue: Queue, wanted: Int) -> Res? {
+    for job in move queue {
+        let scratch = Res(id: 0)
+        if job.id == wanted { break move job }
+        let _ = scratch.id
+    }
+}
+
+func main() {
+    let r = past_two_locals(3)
+    var board = Board(cells: [1, 2])
+    print(past_a_window(&var board) + r.id)
+    let queue = Queue(jobs: [Res(id: 3), Res(id: 2), Res(id: 1)])
+    if let job = find(move queue, wanted: 2) { print(job.id) }
+}

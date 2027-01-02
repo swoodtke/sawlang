@@ -18,9 +18,9 @@
 // NoCopy head was destroyed twice in a wholly sync loop). The driven value
 // rows are refused HERE, ahead of SL-346's transform refusal of the shape.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot copy value of type `Counter` which implements NoCopy
-// EXPECT-ERROR-CONTAINS: use `move` to transfer ownership instead
-// EXPECT-ERROR-CONTAINS: cannot copy value of type `Held` which implements ExplicitCopy
+// EXPECT-ERROR-CONTAINS: a `for` advances its iterator
+// EXPECT-ERROR-CONTAINS: which is NoCopy and so has no copy for the loop to advance
+// EXPECT-ERROR-CONTAINS: which is ExplicitCopy and so has no copy for the loop to advance
 
 import std.task.{yield_now}
 

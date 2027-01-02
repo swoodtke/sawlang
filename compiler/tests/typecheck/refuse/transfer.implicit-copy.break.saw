@@ -1,0 +1,12 @@
+// refuses: transfer.implicit-copy at 10:27
+// errors: 1
+// message: write `move a` to take it
+// `break a` of a NoCopy value copies it as a `return a` does, so it is `break move a`
+
+struct Res: NoCopy { w: Int }
+
+func main() {
+    let a = Res(w: 7)
+    let b = while { break a }
+    print(b.w)
+}

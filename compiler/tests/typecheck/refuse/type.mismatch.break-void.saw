@@ -1,0 +1,10 @@
+// refuses: type.mismatch at 8:18
+// errors: 1
+// message: found `Void`
+// a `while { }` whose only `break` gives no value is `Void`
+
+func main() {
+    var n = 0
+    let x: Int = while { n += 1; if n == 3 { break } }
+    print(x)
+}

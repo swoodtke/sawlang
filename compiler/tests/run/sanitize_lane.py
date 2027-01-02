@@ -102,6 +102,7 @@ PROBE_PATTERNS = (
     "late_*.saw",
     "woken_*.saw",
     "latched_*.saw",
+    "loop_value_*.saw",
 )
 INJECTOR = os.path.join(TESTS, "coro", "inject", "asan_inject.saw")
 BUILD_TIMEOUT = 600

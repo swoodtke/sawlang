@@ -1,0 +1,8 @@
+// refuses: name.undefined at 6:47
+// errors: 1
+// a `break` value that is refused itself: the loop has no type then, so nothing is said of `x`
+
+func main() {
+    let x = for k in 0..3 { if k == 1 { break nothing } }
+    print(x ?? 1)
+}

@@ -1,0 +1,27 @@
+// A `while` in value position whose condition suspends (design 224): the
+// condition is asked afresh on each pass, and a `break` gives the loop its
+// value after the waits, so the task's result is the loop's.
+// EXPECT: success
+// EXPECT-OUTPUT: 7
+
+import std.task.*
+
+func gate(n: Int) -> Int {
+    yield_now()
+    n
+}
+
+func worker() -> Int {
+    var i = 0
+    let out = while gate(i) < 3 {
+        i += 1
+        if i > 2 { break 7 }
+    }
+    return out ?? 0
+}
+
+func main() {
+    var g = TaskGroup()
+    let w = g.spawn(worker())
+    print("{}", w.join())
+}

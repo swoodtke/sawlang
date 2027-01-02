@@ -359,7 +359,7 @@ INDEX.md, or when an owner is not one of the words below.
 | V87 | typecheck | `transfer.implicit-copy` at a `try` subject; tests/corpus file refused by it |
 | V88 | typecheck | `transfer.implicit-copy` before an auto-wrap; tests/corpus file refused by it |
 | V89 | §3.8 | forwarding positions duplicate once, a `try` over a place copying only the part its path takes (SL-677): the program `tests/corpus/conformance/V89_forwarding_copy_tier_duplicates_exactly_once.saw`; the MIR `compiler/tests/mir/golden/try_place_subjects.saw` |
-| V90 | slice.not-yet | `syntax.stmt.break` with a value (then §3.7) |
+| V90 | §3.7 | a `break <value>` forwards once, with the rest of the fence's cells: `compiler/tests/drops/golden/loop_values.saw`, `compiler/tests/drops/conformance.tsv` |
 | V91 | §3.8 | a `try`'s copy obligation is per path (SL-677): the copy is made at the extraction inside its path, the MIR `compiler/tests/mir/golden/try_place_subjects.saw`; the program `tests/corpus/conformance/V91_try_catch_copies_per_path.saw` |
 | V92 | §3.8 | no other merged result carries a shared copy obligation, `try?` over a place copying its payload on the Ok path alone (SL-677): the program `tests/corpus/conformance/V92_merged_results_copy_once.saw`; the MIR `compiler/tests/mir/golden/try_place_subjects.saw` |
 | V93 | typecheck | accepted: a generic transfer judged at the instance |
@@ -387,6 +387,7 @@ INDEX.md, or when an owner is not one of the words below.
 | V115 | §3.7 | a stored closure owns its captures; the migrated file is refused first by `type.mismatch`, a migration artifact, `compiler/tests/drops/conformance.tsv` |
 | V116 | §3.7 | a non-escaping closure keeps its stack environment: `compiler/tests/drops/conformance.tsv` |
 | V265 | typecheck | `transfer.implicit-copy`: `tests/corpus/generic_type_late_parameter_decides_tier.saw`; the accepted control is `tests/corpus/generic_type_of_seventy_parameters.saw`; `operator.undefined`: `compiler/tests/typecheck/refuse/operator.undefined.deinit-past-the-word.saw`; `type.infinite-size`: `compiler/tests/typecheck/refuse/type.infinite-size.seventieth-parameter.saw`; an unheld parameter is not counted: `tests/corpus/generic_type_unheld_late_parameter_stays_copy.saw` |
+| V266 | §3.7 | a `break` value is released once on every edge: `compiler/tests/drops/golden/loop_values.saw`, `compiler/tests/drops/conformance.tsv` |
 
 ## Places (`borrows` / `lend`)
 

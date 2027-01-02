@@ -1,0 +1,228 @@
+// The type of a loop by what its `break`s give (spec, "Loops that give a
+// value"). A `while { }` ends only by a `break` and has their type; every other
+// loop can run out, and is an Optional of it. Each value is wrapped where it
+// stands, and an expected type reaches each `break`.
+
+func hi() {
+}
+
+func maybe(n: Int) -> Int? {
+    if n > 2 { n } else { None }
+}
+
+// No `break`: `Never` for `while { }`, `Void` for any other loop.
+func none_infinite() {
+    while {
+    }
+}
+
+func none_for() {
+    for i in 0..3 {
+        let _ = i
+    }
+}
+
+// Plain `break`s only: `Void`.
+func plain_infinite() {
+    while {
+        break
+    }
+}
+
+func plain_conditional(n: Int) {
+    var i = 0
+    while i < n {
+        if i == 2 { break }
+        i += 1
+    }
+}
+
+// Valued `break`s only: `T` for `while { }`, `T?` for the others.
+func valued_infinite(n: Int) -> Int {
+    while {
+        if n > 0 { break n }
+    }
+}
+
+func valued_for(n: Int) -> Int? {
+    for i in 0..n {
+        if i == 2 { break i }
+    }
+}
+
+func valued_conditional(n: Int) -> Int? {
+    var i = 0
+    while i < n {
+        i += 1
+        if i == 2 { break i }
+    }
+}
+
+func valued_while_let(stack: &var Vector<Int>) -> Int? {
+    while let x = stack.pop() {
+        if x > 2 { break x }
+    }
+}
+
+// Both: a plain `break` of a loop that can run out gives `None`.
+func both_for(n: Int) -> Int? {
+    for i in 0..n {
+        if i == 5 { break }
+        if i == 2 { break i }
+    }
+}
+
+// A valued `break` none of which finishes its value gives the loop no value.
+func never_valued() -> Int {
+    while {
+        break panic("no value")
+    }
+}
+
+func never_for_valued() {
+    for i in 0..3 {
+        break panic("no value {i}")
+    }
+}
+
+// A value of type `Void`.
+func void_infinite() {
+    while {
+        break hi()
+    }
+}
+
+func void_for() -> Void? {
+    for _ in 0..2 {
+        break hi()
+    }
+}
+
+// An expected type reaches each `break`: a literal adopts it, the loop's own
+// Optional stands outside an Optional it holds, and a Result takes the loop's.
+func adopted() -> UInt8? {
+    let x: UInt8? = for i in 0..4 {
+        if i == 2 { break 200 }
+    }
+    x
+}
+
+func doubled(n: Int) -> Int?? {
+    for i in 0..n {
+        if i == 4 { break maybe(i) }
+    }
+}
+
+func wrapped_in_result(n: Int) -> Result<Int?, String> {
+    for i in 0..n {
+        if i == 3 { break i }
+    }
+}
+
+func result_of_infinite(n: Int) -> Result<Int, String> {
+    var i = 0
+    while {
+        i += 1
+        if i == n { break i }
+        if i > 5 { break "late" }
+    }
+}
+
+// With nothing expected the values merge as the arms of an `if` do, in either
+// order: a literal takes the others' type, `Int16` widens into `Int`, and an
+// Optional wraps what came after it.
+func merged(small: Int16, n: Int) -> Int {
+    var i = 0
+    let a = while {
+        i += 1
+        if i == 9 { break n }
+        if i == 2 { break small }
+    }
+    let b = while {
+        i += 1
+        if i == 20 { break small }
+        if i == 30 { break n }
+    }
+    a + b
+}
+
+func merged_literal(byte: UInt8) -> UInt8 {
+    while {
+        if byte == 1 { break 0 }
+        break byte
+    }
+}
+
+func merged_optional(n: Int) -> Int? {
+    var i = 0
+    while {
+        i += 1
+        if i == 5 { break maybe(n) }
+        if i == 3 { break n }
+    }
+}
+
+type Id = Int
+
+func merged_alias(flag: Bool) -> Int {
+    while {
+        if flag { break Id(4) }
+        break 5
+    }
+}
+
+// A loop in each place a value stands.
+func stood_in(flag: Bool) -> Int {
+    let a = (for i in 0..3 { if i == 1 { break i } }) ?? -1
+    let b = if flag { while { break 1 } } else { 2 }
+    let c: Int = while { break 3 }
+    a + b + c + (while { break 4 })
+}
+
+// A nested search: the inner loop's value is the outer one's condition.
+func nested_search(grid: &Vector<Vector<Int>>, wanted: Int) -> Int? {
+    for row in 0..grid.len() {
+        let column = for c in 0..grid[row].len() {
+            if grid[row][c] == wanted { break c }
+        }
+        if let c = column { break row * 10 + c }
+    }
+}
+
+// A generic body reads `x` by `break x` as `return x` does: a Copy caller may
+// read it again, and a generic body that reads it once asks for nothing.
+func generic_pair<T>(x: T) -> (T, T) {
+    let a = while { break x }
+    (a, x)
+}
+
+func generic_once<T>(x: T) -> T {
+    while { break x }
+}
+
+func generic_item<T: Copy>(v: &Vector<T>, want: (T) -> Bool) -> T? {
+    for x in v { if want(x) { break x } }
+}
+
+func main() {
+    none_for()
+    plain_conditional(3)
+    print(valued_infinite(1))
+    print(valued_for(4) ?? 0)
+    print(valued_conditional(4) ?? 0)
+    print(both_for(4) ?? 0)
+    print(adopted() ?? 0)
+    print(merged(small: 1, n: 2))
+    print(merged_literal(byte: 3))
+    print(merged_alias(flag: true))
+    print(stood_in(flag: true))
+    print(generic_pair(3).0 + generic_once(4))
+    let grid: Vector<Vector<Int>> = [[1, 2], [3, 4]]
+    print(nested_search(&grid, wanted: 3) ?? 0)
+    let v: Vector<Int> = [1, 5]
+    print(generic_item(&v, { x in x > 2 }) ?? 0)
+    var stack: Vector<Int> = [5, 1]
+    print(valued_while_let(&var stack) ?? 0)
+    print(merged_optional(1) ?? 0)
+    print(try! wrapped_in_result(5) ?? 0)
+}

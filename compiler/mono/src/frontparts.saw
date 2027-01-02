@@ -53,6 +53,7 @@ import sawtypecheck.arith.{TcFault as T_TcFault}
 import sawtypecheck.model.{TcGeneric as T_TcGeneric}
 import sawtypecheck.model.{TcItem as T_TcItem}
 import sawtypecheck.model.{TcLintAllow as T_TcLintAllow}
+import sawtypecheck.model.{TcLoopValue as T_TcLoopValue}
 import sawtypecheck.model.{TcMember as T_TcMember}
 import sawtypecheck.model.{TcObligation as T_TcObligation}
 import sawtypecheck.model.{TcParam as T_TcParam}
@@ -4357,6 +4358,7 @@ public func front_part_rewind(c: &var FrontCut, lo: &Vector<Int>, before: &Front
     c.drops.bc.mir.unreached = Vector<Int>()
     c.drops.bc.mir.unreached_nodes = Vector<Int>()
     c.drops.bc.mir.tc.lint_sites = tc_lint_sites()
+    c.drops.bc.mir.tc.loop_values = Vector<T_TcLoopValue>()
     c.drops.bc.mir.tc.path_keys = Vector<Int>()
     c.drops.bc.mir.tc.evaluate_hook = tc_idle_hook()
     c.drops.bc.mir.tc.field_memo = tc_field_memo()
@@ -4401,81 +4403,85 @@ public func front_part_local_left(c: &FrontCut) -> String {
     if c.drops.bc.mir.tc.lint_sites.seen.used != f5.seen.used {
         return "drops.bc.mir.tc.lint_sites.seen.used"
     }
-    let f6 = Vector<Int>()
-    if c.drops.bc.mir.tc.path_keys.len() != f6.len() {
+    let f6 = Vector<T_TcLoopValue>()
+    if c.drops.bc.mir.tc.loop_values.len() != f6.len() {
+        return "drops.bc.mir.tc.loop_values"
+    }
+    let f7 = Vector<Int>()
+    if c.drops.bc.mir.tc.path_keys.len() != f7.len() {
         return "drops.bc.mir.tc.path_keys"
     }
-    let f8 = tc_field_memo()
-    if c.drops.bc.mir.tc.field_memo.starts.len() != f8.starts.len() {
+    let f9 = tc_field_memo()
+    if c.drops.bc.mir.tc.field_memo.starts.len() != f9.starts.len() {
         return "drops.bc.mir.tc.field_memo.starts"
     }
-    if c.drops.bc.mir.tc.field_memo.runs.len() != f8.runs.len() {
+    if c.drops.bc.mir.tc.field_memo.runs.len() != f9.runs.len() {
         return "drops.bc.mir.tc.field_memo.runs"
     }
-    let f9 = res_real_memo()
-    if c.drops.bc.mir.tc.res.real_memo.cwd != f9.cwd {
+    let f10 = res_real_memo()
+    if c.drops.bc.mir.tc.res.real_memo.cwd != f10.cwd {
         return "drops.bc.mir.tc.res.real_memo.cwd"
     }
-    if c.drops.bc.mir.tc.res.real_memo.asked != f9.asked {
+    if c.drops.bc.mir.tc.res.real_memo.asked != f10.asked {
         return "drops.bc.mir.tc.res.real_memo.asked"
     }
-    if c.drops.bc.mir.tc.res.real_memo.heads.len() != f9.heads.len() {
+    if c.drops.bc.mir.tc.res.real_memo.heads.len() != f10.heads.len() {
         return "drops.bc.mir.tc.res.real_memo.heads"
     }
-    if c.drops.bc.mir.tc.res.real_memo.next.len() != f9.next.len() {
+    if c.drops.bc.mir.tc.res.real_memo.next.len() != f10.next.len() {
         return "drops.bc.mir.tc.res.real_memo.next"
     }
-    if c.drops.bc.mir.tc.res.real_memo.keys.len() != f9.keys.len() {
+    if c.drops.bc.mir.tc.res.real_memo.keys.len() != f10.keys.len() {
         return "drops.bc.mir.tc.res.real_memo.keys"
     }
-    if c.drops.bc.mir.tc.res.real_memo.reals.len() != f9.reals.len() {
+    if c.drops.bc.mir.tc.res.real_memo.reals.len() != f10.reals.len() {
         return "drops.bc.mir.tc.res.real_memo.reals"
     }
-    let f10 = res_refusal_log()
-    if c.drops.bc.mir.tc.res.refusals.uses.len() != f10.uses.len() {
+    let f11 = res_refusal_log()
+    if c.drops.bc.mir.tc.res.refusals.uses.len() != f11.uses.len() {
         return "drops.bc.mir.tc.res.refusals.uses"
     }
-    if c.drops.bc.mir.tc.res.refusals.uses_of.heads.len() != f10.uses_of.heads.len() {
+    if c.drops.bc.mir.tc.res.refusals.uses_of.heads.len() != f11.uses_of.heads.len() {
         return "drops.bc.mir.tc.res.refusals.uses_of.heads"
     }
-    if c.drops.bc.mir.tc.res.refusals.uses_of.key_a.len() != f10.uses_of.key_a.len() {
+    if c.drops.bc.mir.tc.res.refusals.uses_of.key_a.len() != f11.uses_of.key_a.len() {
         return "drops.bc.mir.tc.res.refusals.uses_of.key_a"
     }
-    if c.drops.bc.mir.tc.res.refusals.uses_of.key_b.len() != f10.uses_of.key_b.len() {
+    if c.drops.bc.mir.tc.res.refusals.uses_of.key_b.len() != f11.uses_of.key_b.len() {
         return "drops.bc.mir.tc.res.refusals.uses_of.key_b"
     }
-    if c.drops.bc.mir.tc.res.refusals.uses_of.values.len() != f10.uses_of.values.len() {
+    if c.drops.bc.mir.tc.res.refusals.uses_of.values.len() != f11.uses_of.values.len() {
         return "drops.bc.mir.tc.res.refusals.uses_of.values"
     }
-    if c.drops.bc.mir.tc.res.refusals.uses_of.next.len() != f10.uses_of.next.len() {
+    if c.drops.bc.mir.tc.res.refusals.uses_of.next.len() != f11.uses_of.next.len() {
         return "drops.bc.mir.tc.res.refusals.uses_of.next"
     }
-    if c.drops.bc.mir.tc.res.refusals.chains.len() != f10.chains.len() {
+    if c.drops.bc.mir.tc.res.refusals.chains.len() != f11.chains.len() {
         return "drops.bc.mir.tc.res.refusals.chains"
     }
-    if c.drops.bc.mir.tc.res.refusals.marks.len() != f10.marks.len() {
+    if c.drops.bc.mir.tc.res.refusals.marks.len() != f11.marks.len() {
         return "drops.bc.mir.tc.res.refusals.marks"
     }
-    if c.drops.bc.mir.tc.res.refusals.scope_module != f10.scope_module {
+    if c.drops.bc.mir.tc.res.refusals.scope_module != f11.scope_module {
         return "drops.bc.mir.tc.res.refusals.scope_module"
     }
-    if c.drops.bc.mir.tc.res.refusals.scope_size != f10.scope_size {
+    if c.drops.bc.mir.tc.res.refusals.scope_size != f11.scope_size {
         return "drops.bc.mir.tc.res.refusals.scope_size"
     }
-    if c.drops.bc.mir.tc.res.refusals.scope_names.len() != f10.scope_names.len() {
+    if c.drops.bc.mir.tc.res.refusals.scope_names.len() != f11.scope_names.len() {
         return "drops.bc.mir.tc.res.refusals.scope_names"
     }
-    if c.drops.bc.mir.tc.res.refusals.suggest_visits != f10.suggest_visits {
+    if c.drops.bc.mir.tc.res.refusals.suggest_visits != f11.suggest_visits {
         return "drops.bc.mir.tc.res.refusals.suggest_visits"
     }
-    let f11 = res_given()
-    if c.drops.bc.mir.tc.res.given.reals.len() != f11.reals.len() {
+    let f12 = res_given()
+    if c.drops.bc.mir.tc.res.given.reals.len() != f12.reals.len() {
         return "drops.bc.mir.tc.res.given.reals"
     }
-    if c.drops.bc.mir.tc.res.given.texts.len() != f11.texts.len() {
+    if c.drops.bc.mir.tc.res.given.texts.len() != f12.texts.len() {
         return "drops.bc.mir.tc.res.given.texts"
     }
-    if c.drops.bc.mir.tc.res.given.unfinished != f11.unfinished {
+    if c.drops.bc.mir.tc.res.given.unfinished != f12.unfinished {
         return "drops.bc.mir.tc.res.given.unfinished"
     }
     ""

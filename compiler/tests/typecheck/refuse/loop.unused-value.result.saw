@@ -1,0 +1,10 @@
+// refuses: loop.unused-value at 9:13
+// errors: 1
+// message: a value of type `Result<Int, String>`
+// a `Result` given and never read is refused as an unused loop value, before `result.discarded`
+
+func f() -> Result<Int, String> { "no" }
+
+func main() {
+    while { break f() }
+}

@@ -1,0 +1,247 @@
+// probe: stated
+// about: a value a `break` gives is made, moved or copied, and ended once, whatever the loop owns and lends: a body's own binding, an owning iterator's item, a loop that runs out, a held lend, a conditional lend, a lock, a `match` arm, a `while let`, the Copy tier, and a loop made afresh in a loop (SL-674)
+// speeds: -O0 -O2
+// leaks: none
+// prints: drop res-10
+// prints: drop res-11
+// prints: got res-2
+// prints: drop res-2
+// prints: drop res-1
+// prints: drop res-3
+// prints: item res-2
+// prints: drop key-a
+// prints: pair res-5
+// prints: drop res-5
+// prints: drop res-2
+// prints: drop res-1
+// prints: drop res-2
+// prints: none
+// prints: open a
+// prints: close a
+// prints: 7
+// prints: 70
+// prints: open 0
+// prints: close 0
+// prints: open 1
+// prints: close 1
+// prints: 20 3
+// prints: 20 21
+// prints: open 9
+// prints: none
+// prints: 5 6
+// prints: drop res-1
+// prints: drop res-8
+// prints: got res-2
+// prints: drop res-2
+// prints: drop res-3
+// prints: got res-2
+// prints: drop res-1
+// prints: chain 1
+// prints: drop res-2
+// prints: word-2 2 1
+// prints: 3 3
+// prints: 1
+// prints: round res-10
+// prints: drop res-10
+// prints: round res-20
+// prints: drop res-20
+// prints: spent
+// prints: last res-30
+// prints: drop res-30
+import std.mutex.{Mutex}
+
+struct Res: NoCopy { id: Int, name: String }
+extension Res {
+    static func make(id: Int) -> Res { Res(id: id, name: "res-{id}") }
+    func deinit(&var self) { print("drop {self.name}") }
+}
+
+// A value moved out of the body's own binding; the body's others end first.
+func own_binding() {
+    var n = 0
+    let got = while {
+        n += 1
+        let other = Res.make(n + 9)
+        if n == 2 {
+            let mine = Res.make(n)
+            break move mine
+        }
+        let _ = other.id
+    }
+    print("got {got.name}")
+}
+
+// An item of an owning iterator, by name and by a tuple head; the iterator's
+// rest ends with the loop, before the value is used.
+struct Key: NoCopy { text: String }
+extension Key { func deinit(&var self) { print("drop key-{self.text}") } }
+
+struct Items: NoCopy { left: Vector<Res> }
+extension Items: Iterator {
+    type Item = Res
+    func next(&var self) -> Res? { self.left.pop() }
+}
+
+struct Pairs: NoCopy { n: Int }
+extension Pairs: Iterator {
+    type Item = (Key, Res)
+    func next(&var self) -> (Key, Res)? {
+        self.n += 1
+        if self.n > 1 { return None }
+        (Key(text: "a"), Res.make(5))
+    }
+}
+
+func item() {
+    let items = Items(left: [Res.make(3), Res.make(2), Res.make(1)])
+    let got = for item in move items { if item.id == 2 { break move item } }
+    print("item {got!.name}")
+    let pair = for (key, value) in Pairs(n: 0) { if key.text == "a" { break move value } }
+    print("pair {pair!.name}")
+}
+
+// A loop that ends with no `break`: every item ends, and the value is `None`.
+func spent() {
+    let items = Items(left: [Res.make(2), Res.make(1)])
+    let got = for item in move items { if item.id == 9 { break move item } }
+    if got.is_none() { print("none") }
+}
+
+// Out of a held lend: the value is read, the window closes, the loop ends.
+struct NamedGate: NoCopy { name: String, left: Vector<Int> }
+extension NamedGate {
+    func at(&var self, i: Int) borrows -> &var Int {
+        print("open {self.name}")
+        lend self.left[i]
+        print("close {self.name}")
+    }
+}
+
+func window() {
+    var gate = NamedGate(name: "a", left: [7, 8])
+    let got = while {
+        borrow var x = gate.at(0) {
+            let was = x
+            x = 70
+            break was
+        }
+    }
+    print(got)
+    print(gate.left[0])
+}
+
+// `while &var` over a conditional lend, left by a valued `break`: the window
+// closes first, so the source is free after the loop.
+struct Gate: NoCopy { left: Vector<Int> }
+extension Gate {
+    func look(&var self, i: Int) borrows -> &var Int? {
+        print("open {i}")
+        if i >= self.left.len() { return None }
+        lend self.left[i]
+        print("close {i}")
+    }
+}
+
+func conditional_lend() {
+    var gate = Gate(left: [10, 20])
+    var i = 0
+    let got = while &var x = gate.look(i) {
+        if x == 20 {
+            x += 1
+            break x - 1
+        }
+        i += 1
+    }
+    try! gate.left.push(1)
+    print("{got!} {gate.left.len()}")
+    print("{got!} {gate.left[1]}")
+    let none = while &var x = gate.look(9) { break x }
+    if none.is_none() { print("none") }
+}
+
+// Out of a lock's block: the lock is free after the loop.
+func lock() {
+    let lock = Mutex(value: 5)
+    let got = while {
+        borrow var n = lock.lock() {
+            n += 1
+            break n - 1
+        }
+    }
+    print("{got} {lock.get()}")
+}
+
+// Out of a `match` arm that takes its payload from an owned scrutinee.
+enum Event: NoCopy { case One(r: Res), case Two(a: Res, b: Res), case Quiet }
+func event_at(n: Int) -> Event {
+    match n {
+        case 1 -> Event.One(r: Res.make(1)),
+        case 2 -> Event.Quiet,
+        case _ -> Event.Two(a: Res.make(2), b: Res.make(8))
+    }
+}
+
+func match_arm() {
+    var n = 0
+    let got = while {
+        n += 1
+        match event_at(n) {
+            case One(_) -> {},
+            case Two(a, _) -> break move a,
+            case Quiet -> continue
+        }
+    }
+    print("got {got.name}")
+}
+
+// `while let` that owns its binding, and a chain head.
+func while_let() {
+    var stack: Vector<Res> = [Res.make(1), Res.make(2), Res.make(3)]
+    let got = while let top = stack.pop() {
+        if top.id == 2 { break move top }
+    }
+    print("got {got!.name}")
+    var n = 5
+    let chain = while let top = stack.pop() && n > 0 {
+        n -= 1
+        break top.id
+    }
+    print("chain {chain!}")
+}
+
+// Copy-tier values: a String, an Arc and a Vector copy, retained once each.
+func shared() {
+    let words: Vector<String> = ["word-{1}", "word-{2}"]
+    let word = for w in words { if w.ends_with("2") { break w } }
+    let cell = try! Arc(value: 1)
+    let same = while { break cell }
+    print("{word!} {words.len()} {same.value()}")
+    let rows: Vector<Vector<Int>> = [[1], [1, 2, 3]]
+    let row = for r in rows { if r.len() == 3 { break r.copy() } }
+    print("{row!.len()} {rows[1].len()}")
+    print(cell.value())
+}
+
+// A loop in a loop: the inner one's value is made afresh each time round.
+func reentered() {
+    var outer = 0
+    let last = while {
+        outer += 1
+        let inner = for k in 0..3 { if k == 1 && outer != 3 { break Res.make(outer * 10) } }
+        if let r = inner { print("round {r.name}") } else { print("spent"); break Res.make(30) }
+    }
+    print("last {last.name}")
+}
+
+func main() {
+    own_binding()
+    item()
+    spent()
+    window()
+    conditional_lend()
+    lock()
+    match_arm()
+    while_let()
+    shared()
+    reentered()
+}

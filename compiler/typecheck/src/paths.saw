@@ -492,6 +492,7 @@ extension TcProgram {
             }
             st[w.width - 1] = 1
         } else if self.has_alt(id, Alt.Stmt_Break) || self.has_alt(id, Alt.Stmt_Continue) {
+            self.walk_children(&var w, id, -1, &var st)
             let f = self.open_frame(&w, TC_FRAME_LOOP)
             if f >= 0 {
                 let which = if self.has_alt(id, Alt.Stmt_Break) { 0 } else { 1 }

@@ -1,0 +1,204 @@
+// probe: stated
+// about: a value a `break` gives lands where it is written and ends once: assigned over an old value, after an owned argument, left while it is made, thrown away by `let _ =`, beside `??`, a part of a lent item, a plain `break` that gives `None`, inside a `try` block, as a closure's result, and into an erased box or a Result (SL-674)
+// speeds: -O0 -O2
+// leaks: none
+// prints: making
+// prints: drop res-1
+// prints: making
+// prints: drop res-3
+// prints: end res-2 res-4
+// prints: drop res-4
+// prints: drop res-2
+// prints: both res-1 res-2
+// prints: drop res-2
+// prints: drop res-1
+// prints: 0
+// prints: drop res-1
+// prints: -1
+// prints: drop res-7
+// prints: failed no
+// prints: drop res-7
+// prints: early
+// prints: drop res-1
+// prints: after
+// prints: drop res-2
+// prints: after
+// prints: drop res-1
+// prints: 1 9
+// prints: drop res-9
+// prints: yes
+// prints: res-2 2
+// prints: drop res-1
+// prints: drop res-2
+// prints: drop res-1
+// prints: none
+// prints: drop res-1
+// prints: some
+// prints: drop res-2
+// prints: drop res-5
+// prints: caught res-6
+// prints: drop res-6
+// prints: 4
+// prints: 0
+// prints: wrapped 4
+// prints: no: late
+// prints: box ok
+
+struct Res: NoCopy { id: Int, name: String }
+extension Res {
+    static func make(id: Int) -> Res { Res(id: id, name: "res-{id}") }
+    func deinit(&var self) { print("drop {self.name}") }
+}
+
+// Assigned to a variable and a field: the new value is made before the old
+// one ends.
+struct Holder: NoCopy { r: Res }
+
+func assigned() {
+    var r = Res.make(1)
+    r = while { print("making"); break Res.make(2) }
+    var holder = Holder(r: Res.make(3))
+    holder.r = while { print("making"); break Res.make(4) }
+    print("end {r.name} {holder.r.name}")
+}
+
+// An argument's loop after an owned argument: taken by the call, or ended when
+// the loop returns past it.
+func both(a: Res, b: Res) -> Int { print("both {a.name} {b.name}"); 0 }
+func run_both(leave: Bool) -> Int {
+    both(Res.make(1), while {
+        if leave { return -1 }
+        break Res.make(2)
+    })
+}
+
+func argument_temporaries() {
+    print(run_both(leave: false))
+    print(run_both(leave: true))
+}
+
+// The value of a `break` leaves while it is made: by `try`, and by `return`.
+func fails() -> Result<Res, String> { "no" }
+func by_try() -> Result<Res, String> {
+    while {
+        let held = Res.make(7)
+        let _ = held.id
+        break try fails()
+    }
+}
+
+func by_return() -> String {
+    let r = while {
+        let held = Res.make(7)
+        let _ = held.id
+        break if held.id == 7 { return "early" } else { Res.make(1) }
+    }
+    r.name
+}
+
+func value_leaves() {
+    match by_try() { case Ok(r) -> print(r.name), case Err(e) -> print("failed {e}") }
+    print(by_return())
+}
+
+// `let _ =` ends the value at once.
+func discarded() {
+    let _ = while { break Res.make(1) }
+    print("after")
+    let _ = for i in 0..3 { if i == 2 { break Res.make(i) } }
+    print("after")
+}
+
+// Each side of `??` around loops, and a loop as a condition.
+func pick(at: Int) -> Res {
+    (for i in 0..3 { if i == at { break Res.make(i) } }) ?? while { break Res.make(9) }
+}
+
+func coalesce() {
+    let a = pick(1).id
+    print("{a} {pick(7).id}")
+    if (while { break a == 1 }) { print("yes") }
+}
+
+// A Copy part of a lent NoCopy item.
+func lent_part() {
+    let all: Vector<Res> = [Res.make(1), Res.make(2)]
+    let name = for r in all { if r.id == 2 { break r.name } }
+    print("{name!} {all.len()}")
+}
+
+// A plain `break` of a conditional loop gives `None`.
+func look(stop: Bool) -> Res? {
+    for i in 1..9 {
+        let r = Res.make(i)
+        if i == 2 { break move r }
+        if stop { break }
+    }
+}
+
+func bare_and_valued() {
+    let a = look(stop: true)
+    print(if a.is_none() { "none" } else { "some" })
+    let b = look(stop: false)
+    print(if b.is_none() { "none" } else { "some" })
+}
+
+// Inside a `try` block and out of its catch, whose error ends.
+struct Bad { why: String }
+extension Bad: Error { func format(&self, into: &var StringBuilder) { try! into.append(self.why) } }
+func fails_at_once() -> Result<Int, Bad> { Bad(why: "why-{1}") }
+
+func try_block() {
+    let r = while {
+        try {
+            let held = Res.make(5)
+            let n = try fails_at_once()
+            break Res.make(n + held.id)
+        } catch {
+            break Res.make(error.why.len() + 1)
+        }
+    }
+    print("caught {r.name}")
+}
+
+// A loop as a closure's last expression gives the closure's result.
+func run_closure(f: (Int) -> Int?) -> Int { f(3) ?? 0 }
+
+func closure_result() {
+    print(run_closure({ n in for i in 0..9 { if i > n { break i } } }))
+    print(run_closure({ n in for i in 0..n { if i > n { break i } } }))
+}
+
+// The expected type reaches each `break`: an erased box and a Result.
+trait Named { func name(&self) -> String }
+struct A { n: Int }
+extension A: Named { func name(&self) -> String { "box ok" } }
+
+func wrapped(n: Int) -> Result<Int, String> {
+    var i = 0
+    while {
+        i += 1
+        if i == n { break i }
+        if i > 5 { break "late" }
+    }
+}
+
+func erased() {
+    match wrapped(4) { case Ok(n) -> print("wrapped {n}"), case Err(e) -> print("no: {e}") }
+    match wrapped(9) { case Ok(n) -> print("wrapped {n}"), case Err(e) -> print("no: {e}") }
+    let b: Box<any Named> = while { break Box<any Named>.make(A(n: 1)) }
+    print(b.name())
+}
+
+func main() {
+    assigned()
+    argument_temporaries()
+    value_leaves()
+    discarded()
+    coalesce()
+    lent_part()
+    bare_and_valued()
+    try_block()
+    closure_result()
+    erased()
+}

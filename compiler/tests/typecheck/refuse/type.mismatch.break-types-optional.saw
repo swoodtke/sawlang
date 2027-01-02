@@ -1,0 +1,12 @@
+// refuses: type.mismatch at 10:70
+// errors: 1
+// message: this loop's `break`s have no common type: `Int` and `Int?`
+// an Int and then an Optional: the Optional does not flow into the Int, and an `Int` that came first does not widen into it
+
+func maybe(n: Int) -> Int? { if n > 2 { n } else { None } }
+
+func main() {
+    var n = 0
+    let x = while { n += 1; if n == 3 { break n }; if n == 5 { break maybe(n) } }
+    print(x)
+}

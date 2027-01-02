@@ -1870,6 +1870,11 @@ extension MirProgram {
         (s.effects & TC_EFFECT_BORROWS) != 0 && s.lending != TcLend.BorrowingStruct
     }
 
+    // `break` and `break e`: the value into the loop's destination, then the
+    // exits of every scope inside the loop, as a `return` leaves (a window the
+    // value was read through closes after it is read). Typecheck has wrapped
+    // the value of a loop that can end without one, so a `break` that gives
+    // none gives its `None`.
     func lower_break(&var self, s: Int) {
         let n = self.loops.len()
         if n == 0 {
@@ -1877,8 +1882,46 @@ extension MirProgram {
             return
         }
         let loop = self.loops[n - 1]
+        let e = self.tc.res.first_node_child(s)
+        if e >= 0 {
+            let _ = self.open_scope()
+            self.lower_into(e, loop.dest)
+            self.close_scope()
+        } else if loop.dest >= 0 {
+            self.assign_none(loop.dest)
+        }
         self.unwind_to(loop.depth)
         self.goto(loop.exit)
+    }
+
+    // `None` into place `p`, of an Optional type.
+    func assign_none(&var self, p: Int) {
+        let none = Vector<Int>()
+        let rv = self.rv_aggregate(MirAggregate.Case, self.optional_case("None"), self.place_type(p), &none)
+        self.assign(p, rv)
+    }
+
+    // Where the value of loop `e` goes, of destination `dest`: -1 for a loop
+    // that gives none.
+    func loop_dest(&self, e: Int, dest: Int) -> Int {
+        if self.is_unit_type(self.tc.expr_types[e]) { -1 } else { dest }
+    }
+
+    // Leaves a loop that ends with no `break` for `exit`, from the block being
+    // lowered, its value's `None` into `dest` when it has one.
+    //
+    // ENTRY POINTS:
+    //     lower_while
+    //     lower_while_chain
+    //     lower_while_binding
+    //     lower_for
+    //     lower_lending_for
+    func enter_spent(&var self, exit: Int, dest: Int) {
+        if dest >= 0 {
+            self.assign_none(dest)
+        }
+        self.goto(exit)
+        self.enter(exit)
     }
 
     // `continue`: the scopes of the body exit, and the next iteration's body
@@ -7274,17 +7317,17 @@ extension MirProgram {
         match alt {
             case Expr_If -> self.lower_if(e, dest),
             case Expr_Match -> self.lower_match(e, dest),
-            case Expr_While_Conditional -> self.lower_while(e),
-            case Expr_While_Infinite -> self.lower_while(e),
-            case Expr_WhileLet_Let -> self.lower_while_let(e),
-            case Expr_WhileLet_Var -> self.lower_while_let(e),
-            case Expr_While_Reference -> self.lower_while_borrow(e),
-            case Expr_While_Chain -> self.lower_while_chain(e),
-            case Expr_While_Borrow -> self.lower_while_borrow(e),
-            case Expr_For_Plain -> self.lower_for(e),
-            case Expr_For_Var -> self.lower_for(e),
-            case Expr_For_Reference -> self.lower_for(e),
-            case Expr_For_Borrow -> self.lower_for_borrow(e),
+            case Expr_While_Conditional -> self.lower_while(e, dest),
+            case Expr_While_Infinite -> self.lower_while(e, dest),
+            case Expr_WhileLet_Let -> self.lower_while_let(e, dest),
+            case Expr_WhileLet_Var -> self.lower_while_let(e, dest),
+            case Expr_While_Reference -> self.lower_while_borrow(e, dest),
+            case Expr_While_Chain -> self.lower_while_chain(e, dest),
+            case Expr_While_Borrow -> self.lower_while_borrow(e, dest),
+            case Expr_For_Plain -> self.lower_for(e, dest),
+            case Expr_For_Var -> self.lower_for(e, dest),
+            case Expr_For_Reference -> self.lower_for(e, dest),
+            case Expr_For_Borrow -> self.lower_for_borrow(e, dest),
             case Borrow_Block -> self.lower_borrow_block(e, dest),
             case Expr_Try_Catch -> self.lower_try_catch(e, dest),
             case Expr_TryBlock -> self.lower_try_block(e, dest),
@@ -7916,7 +7959,8 @@ extension MirProgram {
 
     // `while cond { }` and `while { }`: the condition at the head, then the
     // body, which starts with the loop's op-budget point.
-    func lower_while(&var self, e: Int) {
+    func lower_while(&var self, e: Int, into: Int) {
+        let dest = self.loop_dest(e, into)
         var cond = -1
         var block = -1
         let n = self.tc.child_count(e)
@@ -7935,22 +7979,28 @@ extension MirProgram {
         }
         let head = self.new_block()
         let exit = self.new_block()
+        let spent = if cond >= 0 && dest >= 0 { self.new_block() } else { exit }
         self.goto(head)
         self.enter(head)
         if cond >= 0 {
             let o = self.condition_operand(cond)
             let body = self.new_block()
-            self.switch_bool(o, body, exit)
+            self.switch_bool(o, body, spent)
             self.enter(body)
         }
         let yields = self.budget_class()
         let loop_depth = self.scope_marks.len()
-        try! self.loops.push(MirLoop(head: head, exit: exit, depth: loop_depth, yields: yields, node: e))
+        try! self.loops.push(MirLoop(head: head, exit: exit, depth: loop_depth, yields: yields, node: e, dest: dest))
         self.loop_budget(e, yields)
         self.lower_block(block, -1)
         self.goto(head)
         self.pop_loop()
-        self.enter(exit)
+        if spent != exit {
+            self.enter(spent)
+            self.enter_spent(exit, dest)
+        } else {
+            self.enter(exit)
+        }
     }
 
     // The op-budget point at the top of a loop's body (design 127): every
@@ -7982,7 +8032,7 @@ extension MirProgram {
     // temporaries dropped on both edges. Over a lend the binding holds the
     // lent place for the body, whose end closes the window before the head
     // runs again (SL:borrowing §12.2).
-    func lower_while_let(&var self, e: Int) {
+    func lower_while_let(&var self, e: Int, dest: Int) {
         let target = self.tc.res.first_node_child(e)
         var subject = -1
         var block = -1
@@ -8000,22 +8050,23 @@ extension MirProgram {
                 subject = c
             }
         }
-        self.lower_while_binding(e, e, target, subject, block)
+        self.lower_while_binding(e, e, target, subject, block, dest)
     }
 
     // `while &var x = e { }`, and the deprecated `while borrow let` and `while
     // borrow var`: a loop around a head node of its own.
-    func lower_while_borrow(&var self, e: Int) {
+    func lower_while_borrow(&var self, e: Int, dest: Int) {
         let arm = self.tc.res.first_node_child(e)
         let block = self.tc.res.last_node_child(e)
         let target = self.tc.res.first_node_child(arm)
         let subject = self.tc.res.last_node_child(arm)
-        self.lower_while_binding(e, arm, target, subject, block)
+        self.lower_while_binding(e, arm, target, subject, block, dest)
     }
 
     // `while CHAIN { }`: the chain asked at each iteration's head, and the
     // scopes it opens closed at the body's end, before it is asked again.
-    func lower_while_chain(&var self, e: Int) {
+    func lower_while_chain(&var self, e: Int, into: Int) {
+        let dest = self.loop_dest(e, into)
         let chain = self.tc.res.first_node_child(e)
         let block = self.tc.res.last_node_child(e)
         let head = self.new_block()
@@ -8025,19 +8076,19 @@ extension MirProgram {
         var bound = Vector<Int>()
         let opened = self.open_conditions(chain, false, &var bound)
         let yields = self.budget_class()
-        try! self.loops.push(MirLoop(head: head, exit: exit, depth: opened.depth, yields: yields, node: e))
+        try! self.loops.push(MirLoop(head: head, exit: exit, depth: opened.depth, yields: yields, node: e, dest: dest))
         self.loop_budget(e, yields)
         self.lower_block(block, -1)
         self.close_conditions(&opened, block)
         self.goto(head)
         self.pop_loop()
         self.enter(opened.absent)
-        self.goto(exit)
-        self.enter(exit)
+        self.enter_spent(exit, dest)
     }
 
     // The loop `e` whose binding head is `head_node`.
-    func lower_while_binding(&var self, e: Int, head_node: Int, target: Int, subject: Int, block: Int) {
+    func lower_while_binding(&var self, e: Int, head_node: Int, target: Int, subject: Int, block: Int, into: Int) {
+        let dest = self.loop_dest(e, into)
         let unwrap = self.binds_lend(head_node)
         let head = self.new_block()
         let exit = self.new_block()
@@ -8046,7 +8097,7 @@ extension MirProgram {
         let opened = self.open_head(head_node, subject, unwrap, target)
         let test = opened.test
         let yields = self.budget_class()
-        try! self.loops.push(MirLoop(head: head, exit: exit, depth: opened.depth, yields: yields, node: e))
+        try! self.loops.push(MirLoop(head: head, exit: exit, depth: opened.depth, yields: yields, node: e, dest: dest))
         let _ = self.open_scope()
         var bound = Vector<Int>()
         self.bind_test(&test, target, unwrap, opened.depth, &var bound)
@@ -8060,20 +8111,20 @@ extension MirProgram {
         self.goto(head)
         self.pop_loop()
         self.enter(absent)
-        self.goto(exit)
-        self.enter(exit)
+        self.enter_spent(exit, dest)
     }
 
     // `for borrow let x in seq { }`: the `for` it wraps.
-    func lower_for_borrow(&var self, e: Int) {
+    func lower_for_borrow(&var self, e: Int, dest: Int) {
         let inner = self.tc.res.first_node_child(e)
-        self.lower_for(inner)
+        self.lower_for(inner, dest)
     }
 
     // `for x in seq { }`: the head borrowed for the whole loop, a window when
     // a `borrows` accessor lends it, and each item what its iterator's
     // `next` hands out (SL:borrowing §2.6).
-    func lower_for(&var self, e: Int) {
+    func lower_for(&var self, e: Int, into: Int) {
+        let dest = self.loop_dest(e, into)
         let target = self.tc.res.first_node_child(e)
         let body = self.tc.res.last_node_child(e)
         var seq = -1
@@ -8100,7 +8151,7 @@ extension MirProgram {
             return
         }
         if lending {
-            self.lower_lending_for(e, &c, target, body, it)
+            self.lower_lending_for(e, &c, target, body, it, dest)
             self.close_scope()
             let _ = outer
             return
@@ -8141,7 +8192,7 @@ extension MirProgram {
         let some = self.optional_case("Some")
         let none = self.optional_case("None")
         let present = self.new_block()
-        let absent = if tuple { self.new_block() } else { exit }
+        let absent = if tuple || dest >= 0 { self.new_block() } else { exit }
         var cases = Vector<Int>()
         try! cases.push(some)
         try! cases.push(none)
@@ -8150,15 +8201,17 @@ extension MirProgram {
         try! targets.push(absent)
         self.switch_cases(np, &cases, &targets, -1)
         var absent_edge = -1
-        if tuple {
+        if absent != exit {
             self.enter(absent)
-            self.unwind_to(held)
+            if tuple {
+                self.unwind_to(held)
+            }
             absent_edge = self.current
         }
         self.enter(present)
         let yields = self.budget_class()
         let loop_depth = if tuple { held } else { self.scope_marks.len() }
-        try! self.loops.push(MirLoop(head: head, exit: exit, depth: loop_depth, yields: yields, node: e))
+        try! self.loops.push(MirLoop(head: head, exit: exit, depth: loop_depth, yields: yields, node: e, dest: dest))
         let _ = self.open_scope()
         let item = self.tc.arg_of(item_opt, 0)
         let payload = self.project(np, MirProjKind.Payload, some, 0, item)
@@ -8185,11 +8238,12 @@ extension MirProgram {
         self.source_restore(saved)
         self.goto(head)
         self.pop_loop()
-        if tuple {
+        if absent_edge >= 0 {
             self.enter(absent_edge)
-            self.goto(exit)
+            self.enter_spent(exit, dest)
+        } else {
+            self.enter(exit)
         }
-        self.enter(exit)
         self.close_scope()
         let _ = outer
     }
@@ -8199,7 +8253,7 @@ extension MirProgram {
     // closes the element's window at its end, as `while let` does over a
     // conditional lend. The caller closes the scope that owns the iterator.
     // (SL:borrowing §12.2)
-    func lower_lending_for(&var self, e: Int, c: &TcCall, target: Int, body: Int, it: Int) {
+    func lower_lending_for(&var self, e: Int, c: &TcCall, target: Int, body: Int, it: Int, dest: Int) {
         let head = self.new_block()
         let exit = self.new_block()
         self.goto(head)
@@ -8225,7 +8279,7 @@ extension MirProgram {
         self.enter(opened.present)
         let h = MirHead(test: test, depth: depth, absent: absent)
         let yields = self.budget_class()
-        try! self.loops.push(MirLoop(head: head, exit: exit, depth: depth, yields: yields, node: e))
+        try! self.loops.push(MirLoop(head: head, exit: exit, depth: depth, yields: yields, node: e, dest: dest))
         let _ = self.open_scope()
         var bound = Vector<Int>()
         self.bind_test(&test, target, true, depth, &var bound)
@@ -8239,8 +8293,7 @@ extension MirProgram {
         self.goto(head)
         self.pop_loop()
         self.enter(exit_edge)
-        self.goto(exit)
-        self.enter(exit)
+        self.enter_spent(exit, dest)
     }
 
     // The place a `for` loop's iterator lives in for the whole loop: the

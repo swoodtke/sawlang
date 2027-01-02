@@ -1,0 +1,9 @@
+// refuses: loop.unused-value at 8:33
+// errors: 1
+// message: nothing reads that loop's value
+// the last statement of a `Void` function reads no value either
+
+func main() {
+    var n = 0
+    while { n += 1; if n == 3 { break n } }
+}

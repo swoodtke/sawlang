@@ -1,0 +1,12 @@
+// refuses: transfer.implicit-copy at 10:46
+// errors: 1
+// message: a binding that only borrows has nothing to move
+// a `for` over a collection lends each item, so `break x` of a NoCopy item would copy it
+
+struct Res: NoCopy { w: Int }
+
+func main() {
+    let v: Vector<Res> = [Res(w: 1)]
+    let r = for x in v { if x.w == 1 { break x } }
+    print(r.is_some())
+}

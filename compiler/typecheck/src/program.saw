@@ -10,7 +10,7 @@ import sawresolve.names.{ResIndex}
 import sawresolve.program.{ResProgram, res_twin_message}
 import sawtypecheck.binders.{tc_binding_pattern}
 import sawtypecheck.lint.{Lint}
-import sawtypecheck.model.{TC_EFFECT_BLOCKING, TcAdjust, TcAllowance, TcAtom, TcCall, TcCapture, TcConformance, TcDefault, TcDiag,
+import sawtypecheck.model.{TC_EFFECT_BLOCKING, TcAdjust, TcAllowance, TcAtom, TcCall, TcCapture, TcConformance, TcDefault, TcDiag, TcLoopValue,
                                TcGeneric, TcItem, TcMember, TcObligation, TcParam, TcPendingConstant, TcSig,
                                TcConstPosition, TcStaticTyping, TcStaticVerdict, TcStatus, TcSummary, TcLintAllow, TcRootKey, TcTier, TcUnit, TcUse, TcWarning}
 import sawtypecheck.types.{TcKind, TcType, TcTypes, tc_types}
@@ -491,6 +491,9 @@ public struct TcProgram {
     // loops around the position: each open loop's count of `break`s.
     body_result: Int
     loop_breaks: Vector<Int>  // front: rewritten in place
+    // What the same loops' `break`s give them, innermost last; a closure's
+    // barrier in `loop_breaks` has no entry here.
+    loop_values: Vector<TcLoopValue>  // front: process-local
     // The `try` blocks open around the position, innermost last: each one's
     // first entry in `catch_errors`, which holds the error types their
     // `try`s propagate, each once per block.
@@ -873,7 +876,7 @@ public func tc_program(res: ResProgram, target: TcTarget) -> TcProgram {
                       local_types: Vector<Int>(), aliasing_bindings: Vector<Bool>(), lent_bindings: Vector<Bool>(), lent_optional_bindings: Vector<Bool>(), nonescaping_bindings: Vector<Bool>(),
                       res_call_at: Vector<Int>(),
                       body_roots: Vector<Int>(), body_decls: Vector<Int>(),
-                      ext_visible: Vector<Bool>(), body_result: -1, loop_breaks: Vector<Int>(),
+                      ext_visible: Vector<Bool>(), body_result: -1, loop_breaks: Vector<Int>(), loop_values: Vector<TcLoopValue>(),
                       catch_frames: Vector<Int>(), catch_errors: Vector<Int>(), result_open: false, body_lends: false,
                       branch_allow: TcAllowance(optionals: 1, results: 1, erases: false, widens: true),
                       chosen_twin: -1, unmet_member: -1, unmet_owner: -1,

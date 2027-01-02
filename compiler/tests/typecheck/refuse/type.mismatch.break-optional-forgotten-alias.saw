@@ -1,0 +1,10 @@
+// refuses: type.mismatch at 8:21
+// errors: 1
+// message: the type of the annotated binding, and found `Int?`
+// a loop that can run out where an alias is expected: the one refusal is the loop's, and none is its `break`'s
+
+type Meters = Int
+func main() {
+    let x: Meters = for k in 0..3 { if k == 1 { break 3 } }
+    print(x as Int)
+}

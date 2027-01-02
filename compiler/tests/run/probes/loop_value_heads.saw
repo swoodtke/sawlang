@@ -1,0 +1,94 @@
+// probe: stated
+// about: a `for` whose iterator lends its items gives a value of its own, which an `if let`, a `guard let` and a `while let` take and may move out (SL-674)
+// speeds: -O0 -O2
+// leaks: none
+// prints: if let 2
+// prints: took 2
+// prints: drop 2
+// prints: if var 3
+// prints: drop 3
+// prints: and 2
+// prints: drop 2
+// prints: guard 1 2
+// prints: guard took 3
+// prints: drop 3
+// prints: guard none
+// prints: while 2
+// prints: drop 2
+// prints: lent 13
+// prints: drop 13
+// prints: old 13
+// prints: 11 12 13
+// prints: drop 13
+struct Res: NoCopy { n: Int }
+extension Res { func deinit(&var self) { print("drop {self.n}") } }
+func take(r: Res) { print("took {r.n}") }
+
+struct Cells: NoCopy { cells: Vector<Int>, at: Int }
+extension Cells: LendingIterator {
+    type Item = Int
+    func next(&var self) borrows -> &var Int? {
+        if self.at == self.cells.len() { return None }
+        self.at += 1
+        lend self.cells[self.at - 1]
+    }
+}
+
+func heads(v: &Vector<Int>) {
+    if let r = (for n in v { if n == 2 { break Res(n: n) } }) {
+        print("if let {r.n}")
+        take(move r)
+    }
+    if var r = (for n in v { if n == 2 { break Res(n: n) } }) {
+        r.n += 1
+        print("if var {r.n}")
+    }
+    if let r = (for n in v { if n == 2 { break Res(n: n) } }) && r.n == 2 {
+        print("and {r.n}")
+    }
+}
+
+func guarded(v: &Vector<Int>, want: Int) {
+    guard let at = (for i in 0..v.len() { if v[i] == want { break i } }) else { return }
+    guard let found = (for n in v { if n == want { break n } }) else { return }
+    print("guard {at} {found}")
+    guard let r = (for n in v { if n == 3 { break Res(n: n) } }) else { return }
+    print("guard took {r.n}")
+}
+
+func absent(v: &Vector<Int>) {
+    guard let found = (for n in v { if n == 9 { break n } }) else {
+        print("guard none")
+        return
+    }
+    print(found)
+}
+
+func asked_again(v: &Vector<Int>) {
+    var left = 1
+    while let r = (for n in v { if n == 2 && left > 0 { break Res(n: n) } }) {
+        left -= 1
+        print("while {r.n}")
+    }
+}
+
+func lending() {
+    var it = Cells(cells: [1, 2, 3], at: 0)
+    if let r = (for &var n in it { n += 10; if n == 13 { break Res(n: n) } }) {
+        let held = move r
+        print("lent {held.n}")
+    }
+    var old = Cells(cells: [1, 2, 3], at: 0)
+    guard let r = (for borrow var n in old { n += 10; if n == 13 { break Res(n: n) } }) else { return }
+    print("old {r.n}")
+    print("{it.cells[0]} {it.cells[1]} {it.cells[2]}")
+}
+
+func main() {
+    let v: Vector<Int> = [1, 2, 3]
+    heads(&v)
+    guarded(&v, 2)
+    absent(&v)
+    asked_again(&v)
+    lending()
+}

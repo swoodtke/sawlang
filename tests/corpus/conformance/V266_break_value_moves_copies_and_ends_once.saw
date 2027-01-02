@@ -1,0 +1,188 @@
+// Conformance row V266 — a `break` value moves, copies and ends once on every
+// edge
+//
+// A valued `break` is a transfer, as the arm of an `if` is (V79): it takes
+// `move`, copies a Copy-tier value with one retain, and hands the value to the
+// loop, which ends it at its owner's scope end and never twice. Each edge
+// below is one way the value arrives or one way it does not:
+//
+//   - moved out of the body's own binding, the body's other locals ending
+//     first;
+//   - an item of an owning iterator, whose rest ends with the loop;
+//   - no `break` at all: the loop runs out, every item ends, the value is `None`;
+//   - out of a `match` arm that takes its payload from an owned scrutinee;
+//   - a Copy-tier value (a `String`, an `Arc`), retained once;
+//   - assigned over an old value, which ends after the new one is made;
+//   - an argument after an owned argument, and the loop returning past it;
+//   - the value leaving while it is made, by `try` and by `return`;
+//   - `let _ =`, which ends the value at once;
+//   - a `try` block and its catch.
+//
+// Each value prints one `drop` line. The run probes loop_value_ownership and
+// loop_value_ownership_exits hold the same edges under the sanitizers.
+//
+// EXPECT: success
+// EXPECT-OUTPUT: drop res-10
+// EXPECT-OUTPUT: drop res-11
+// EXPECT-OUTPUT: got res-2
+// EXPECT-OUTPUT: drop res-2
+// EXPECT-OUTPUT: drop res-1
+// EXPECT-OUTPUT: drop res-3
+// EXPECT-OUTPUT: item res-2
+// EXPECT-OUTPUT: drop res-1
+// EXPECT-OUTPUT: drop res-2
+// EXPECT-OUTPUT: none
+// EXPECT-OUTPUT: drop res-2
+// EXPECT-OUTPUT: drop res-1
+// EXPECT-OUTPUT: drop res-8
+// EXPECT-OUTPUT: got res-2
+// EXPECT-OUTPUT: drop res-2
+// EXPECT-OUTPUT: word-2 2 1
+// EXPECT-OUTPUT: making
+// EXPECT-OUTPUT: drop res-1
+// EXPECT-OUTPUT: end res-2
+// EXPECT-OUTPUT: drop res-2
+// EXPECT-OUTPUT: both res-1 res-2
+// EXPECT-OUTPUT: drop res-2
+// EXPECT-OUTPUT: drop res-1
+// EXPECT-OUTPUT: 0
+// EXPECT-OUTPUT: drop res-1
+// EXPECT-OUTPUT: -1
+// EXPECT-OUTPUT: drop res-7
+// EXPECT-OUTPUT: failed no
+// EXPECT-OUTPUT: drop res-7
+// EXPECT-OUTPUT: early
+// EXPECT-OUTPUT: drop res-1
+// EXPECT-OUTPUT: after
+// EXPECT-OUTPUT: drop res-5
+// EXPECT-OUTPUT: caught res-6
+// EXPECT-OUTPUT: drop res-6
+
+struct Res: NoCopy { id: Int, name: String }
+extension Res {
+    static func make(id: Int) -> Res { Res(id: id, name: "res-{id}") }
+    func deinit(&var self) { print("drop {self.name}") }
+}
+
+struct Items: NoCopy { left: Vector<Res> }
+extension Items: Iterator {
+    type Item = Res
+    func next(&var self) -> Res? { self.left.pop() }
+}
+
+func own_binding() {
+    var n = 0
+    let got = while {
+        n += 1
+        let other = Res.make(n + 9)
+        if n == 2 {
+            let mine = Res.make(n)
+            break move mine
+        }
+        let _ = other.id
+    }
+    print("got {got.name}")
+}
+
+func item_and_spent() {
+    let items = Items(left: [Res.make(3), Res.make(2), Res.make(1)])
+    let got = for item in move items { if item.id == 2 { break move item } }
+    print("item {got!.name}")
+    let rest = Items(left: [Res.make(2), Res.make(1)])
+    let none = for item in move rest { if item.id == 9 { break move item } }
+    if none.is_none() { print("none") }
+}
+
+enum Event: NoCopy { case One(r: Res), case Two(a: Res, b: Res), case Quiet }
+func event_at(n: Int) -> Event {
+    match n {
+        case 1 -> Event.One(r: Res.make(1)),
+        case 2 -> Event.Quiet,
+        case _ -> Event.Two(a: Res.make(2), b: Res.make(8))
+    }
+}
+
+func match_arm() {
+    var n = 0
+    let got = while {
+        n += 1
+        match event_at(n) {
+            case One(_) -> {},
+            case Two(a, _) -> break move a,
+            case Quiet -> continue
+        }
+    }
+    print("got {got.name}")
+}
+
+func copy_tier() {
+    let words: Vector<String> = ["word-{1}", "word-{2}"]
+    let word = for w in words { if w.ends_with("2") { break w } }
+    let cell = try! Arc(value: 1)
+    let same = while { break cell }
+    print("{word!} {words.len()} {same.value()}")
+}
+
+func assigned() {
+    var r = Res.make(1)
+    r = while { print("making"); break Res.make(2) }
+    print("end {r.name}")
+}
+
+func both(a: Res, b: Res) -> Int { print("both {a.name} {b.name}"); 0 }
+func run_both(leave: Bool) -> Int {
+    both(Res.make(1), while {
+        if leave { return -1 }
+        break Res.make(2)
+    })
+}
+
+func fails() -> Result<Res, String> { "no" }
+func by_try() -> Result<Res, String> {
+    while {
+        let held = Res.make(7)
+        let _ = held.id
+        break try fails()
+    }
+}
+
+func by_return() -> String {
+    let r = while {
+        let held = Res.make(7)
+        let _ = held.id
+        break if held.id == 7 { return "early" } else { Res.make(1) }
+    }
+    r.name
+}
+
+struct Bad { why: String }
+extension Bad: Error { func format(&self, into: &var StringBuilder) { try! into.append(self.why) } }
+func fails_at_once() -> Result<Int, Bad> { Bad(why: "why-{1}") }
+
+func try_block() {
+    let r = while {
+        try {
+            let held = Res.make(5)
+            let n = try fails_at_once()
+            break Res.make(n + held.id)
+        } catch {
+            break Res.make(error.why.len() + 1)
+        }
+    }
+    print("caught {r.name}")
+}
+
+func main() {
+    own_binding()
+    item_and_spent()
+    match_arm()
+    copy_tier()
+    assigned()
+    print(run_both(leave: false))
+    print(run_both(leave: true))
+    match by_try() { case Ok(r) -> print(r.name), case Err(e) -> print("failed {e}") }
+    print(by_return())
+    let _ = while { break Res.make(1) }
+    print("after")
+    try_block()
+}

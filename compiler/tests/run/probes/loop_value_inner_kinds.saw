@@ -1,0 +1,69 @@
+// probe: stated
+// about: `break None` where the values are Optionals, a loop inside of a branch or a loop whose own values become a `Result`, and loops whose `break` gives nothing (SL-674)
+// speeds: -O0 -O2
+// leaks: none
+// prints: gave none
+// prints: gave 2
+// prints: ran out
+// prints: 2
+// prints: no 3
+// prints: 1
+// prints: none
+// prints: 5
+// prints: two
+// prints: end
+func even(n: Int) -> Int? { if n % 2 == 0 { n } else { None } }
+
+func find(none_at: Int, upto: Int) -> Int?? {
+    for k in 1..upto {
+        if k == none_at { break None }
+        if k == 2 { break even(k) }
+    }
+}
+
+func tell(found: Int??) {
+    if let n = found { print(if let m = n { "gave {m}" } else { "gave none" }) } else { print("ran out") }
+}
+
+// The inner loop gives an Optional, which no Result may be wrapped in; the outer
+// one gives the Result.
+func outer_loop(want: Int) -> Result<Int, String> {
+    while {
+        let n = for k in 0..3 { if k == want { break k } }
+        if let x = n { break x }
+        break "no {want}"
+    }
+}
+
+func outer_branch(first: Bool) -> Result<Int, String> {
+    if first {
+        let n = for k in 0..3 { if k == 1 { break k } }
+        n ?? 9
+    } else { "none" }
+}
+
+// A `break` whose value never comes: no value of the loop is ever reached.
+func halts(n: Int) -> Int { if n > 0 { n } else { while { break panic("halted") } } }
+func walks(n: Int) { let _ = for k in 0..n { if k == 9 { break panic("nine") } } }
+
+func void_values() {
+    var n = 0
+    let _ = while n < 3 { n += 1; if n == 2 { break print("two") } }
+    let _ = while n < 4 { n += 1; if n == 9 { break print("nine") } }
+    print("end")
+}
+
+func say(r: Result<Int, String>) { match r { case Ok(v) -> print(v), case Err(e) -> print(e) } }
+
+func main() {
+    tell(find(none_at: 1, upto: 5))
+    tell(find(none_at: 7, upto: 5))
+    tell(find(none_at: 7, upto: 2))
+    say(outer_loop(2))
+    say(outer_loop(3))
+    say(outer_branch(true))
+    say(outer_branch(false))
+    print(halts(5))
+    walks(3)
+    void_values()
+}

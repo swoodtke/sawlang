@@ -46,7 +46,7 @@ import sawtypecheck.fold.{TcFold}
 import sawtypecheck.infer.{TcSolve, tc_solve}
 import sawtypecheck.lint.{Lint}
 import sawtypecheck.model.{TC_ANY_DEPTH, TC_BIND_DEFAULT, TC_EFFECT_BORROWS, TC_EFFECT_CONSUMES, TC_EFFECT_ESCAPING, TC_EFFECT_SENDABLE, TC_EFFECT_SYNC, TC_EFFECT_UNSAFE, TC_FLAG_BLOCKING, TC_FLAG_BORROWS_STRUCT, TC_FLAG_DERIVED_TWIN, TC_FLAG_STATIC, TC_FLAG_SYNTHESIZE_SHARED, TC_FLAG_UNSAFE_VAR, TC_FLAG_VARIADIC,
-                               TC_TIER_EXPLICIT, TC_TIER_NOCOPY, TcAdjustKind, TcAllowance, TcCall, TcCapture, TcCaptureBlock, TcConstPosition, TcHeadKind, TcLend,
+                               TC_TIER_EXPLICIT, TC_TIER_NOCOPY, TcAdjustKind, TcAllowance, TcCall, TcCapture, TcCaptureBlock, TcConstPosition, TcHeadKind, TcLend, TcLoopValue,
                                TcPendingConstant, TcReceiver, TcRole, TcSig, TcSource, TcStaticTyping, TcStatusKind, TcStaticVerdict, TcUse}
 import sawtypecheck.nodetable.{TcNodeTable, tc_node_table}
 import sawtypecheck.overloads.{tc_check_redeclarations}
@@ -109,6 +109,24 @@ func tc_atomic_family(name: String) -> TcAtomicFamily {
     TcAtomicFamily.Absent
 }
 
+// Whether alternative `alt` is a loop.
+func tc_is_loop_alt(alt: Alt) -> Bool {
+    match alt {
+        case Expr_While_Conditional -> true,
+        case Expr_While_Infinite -> true,
+        case Expr_While_Reference -> true,
+        case Expr_While_Chain -> true,
+        case Expr_While_Borrow -> true,
+        case Expr_WhileLet_Let -> true,
+        case Expr_WhileLet_Var -> true,
+        case Expr_For_Plain -> true,
+        case Expr_For_Var -> true,
+        case Expr_For_Reference -> true,
+        case Expr_For_Borrow -> true,
+        case _ -> false
+    }
+}
+
 // A position that expects a value but names no type.
 static TC_WANT_NONE: Int = -1
 // A statement: the value is discarded, and a block's last expression is no
@@ -162,6 +180,7 @@ public enum TcPosition {
     case Return,
     case Tail,
     case Branch,
+    case Break,
     case Payload,
     case Compound,
     case Element,
@@ -385,6 +404,7 @@ extension TcProgram {
     // Resets what the walk tracks per body, for a body rooted at `root`.
     func reset_body(&var self, root: Int) {
         self.loop_breaks = Vector<Int>()
+        self.loop_values = Vector<TcLoopValue>()
         self.catch_frames = Vector<Int>()
         self.catch_errors = Vector<Int>()
         self.current_root = root
@@ -1800,13 +1820,30 @@ extension TcProgram {
         }
     }
 
+    // The call record of expression `e` itself, or -1. A `for` keeps the
+    // record of its iterator's call on its own node, which lends an item to
+    // its body and says nothing of the value the loop gives.
+    //
+    // ENTRY POINTS:
+    //     lends_conditionally
+    //     head_lend
+    func own_call(&self, e: Int) -> Int {
+        if let alt = self.node_alt(e) {
+            if tc_is_loop_alt(alt) {
+                return -1
+            }
+        }
+        self.call_at[e]
+    }
+
     // Whether `e` calls or subscripts a `borrows` accessor that may lend
     // nothing.
     public func lends_conditionally(&self, e: Int) -> Bool {
-        if e < 0 || self.call_at[e] < 0 {
+        let call = if e < 0 { -1 } else { self.own_call(e) }
+        if call < 0 {
             return false
         }
-        let target = self.calls[self.call_at[e]].target
+        let target = self.calls[call].target
         if target < 0 {
             return false
         }
@@ -1936,7 +1973,8 @@ extension TcProgram {
         self.is_void(ok)
     }
 
-    // `break`, which counts toward its loop; a value is outside the slice.
+    // `break` and `break e`, which count toward their loop; a value goes to
+    // the loop's (`break_value`).
     func check_break(&var self, s: Int) {
         let e = self.res.first_node_child(s)
         if not self.in_loop(s, "break") {
@@ -1948,12 +1986,113 @@ extension TcProgram {
             }
             return
         }
-        if e >= 0 {
-            self.not_in_slice(s, Alt.Stmt_Break)
-            return
-        }
         let depth = self.loop_breaks.len()
         self.loop_breaks[depth - 1] += 1
+        let at = self.loop_values.len() - 1
+        if e < 0 {
+            if self.loop_values[at].bare < 0 {
+                self.loop_values[at].bare = s
+            }
+            return
+        }
+        if self.loop_values[at].valued < 0 {
+            self.loop_values[at].valued = s
+        }
+        if self.loop_values[at].discarded {
+            self.break_discarded(s, e)
+            return
+        }
+        // A bare literal is a peer whose width is undecided, so it waits for
+        // the values that have a type, as a branch's does (`defers_arm`).
+        if not self.loop_values[at].expected && self.is_constant_expr(e) {
+            try! self.loop_values[at].waiting.push(e)
+            return
+        }
+        self.break_value(at, e)
+    }
+
+    // THE LOOP-VALUE FUNNEL: value `e` of a `break` out of loop `at`, a
+    // transfer into the loop's one value (spec, "Value-branch arms are
+    // transfers"): checked against the type the loop's position expects, or
+    // merged with the values before it as a branch's arms merge.
+    // ENTRY POINTS:
+    //     check_break
+    //     loop_type (the literals that waited)
+    func break_value(&var self, at: Int, e: Int) {
+        let slot = self.loop_values[at].slot
+        let outer = self.branch_allow
+        self.branch_allow = self.loop_values[at].allow
+        var t = -1
+        if self.loop_values[at].conditional && self.is_none_literal(self.unparen(e)) && (slot < 0 || not self.is_optional(slot)) {
+            self.refuse_break_none(e, slot)
+            t = self.error_type
+        } else if slot >= 0 && not self.loop_values[at].expected && self.arm_merges(e, slot) {
+            t = self.break_typed(e)
+            var tails = tc_copy_ints(&self.loop_values[at].tails)
+            let merged = self.merge_arm(e, t, slot, &var tails, TcPosition.Break)
+            self.loop_values[at].slot = merged
+            self.loop_values[at].tails = move tails
+        } else {
+            t = if slot >= 0 { self.check_break_value(e, slot) } else { self.break_typed(e) }
+            if not self.is_never(t) && not self.has_error(t) {
+                if slot < 0 {
+                    self.loop_values[at].slot = self.peer_slot(e, t, TcPosition.Break)
+                }
+                try! self.loop_values[at].tails.push(e)
+            }
+        }
+        self.branch_allow = outer
+        if self.has_error(t) {
+            self.loop_values[at].failed = true
+        }
+    }
+
+    // A `break`'s value `e` where no type is known yet: its own type.
+    func break_typed(&var self, e: Int) -> Int {
+        let _ = self.expr(e, TC_WANT_NONE)
+        let t = self.read_value(e)
+        self.check_escape(e, -1, TcPosition.Break)
+        self.consume(e)
+        t
+    }
+
+    // `break e` out of a loop that is a statement, so the value reaches
+    // nobody. One of type `Void` or `Never` gives none.
+    func break_discarded(&var self, s: Int, e: Int) {
+        let _ = self.expr(e, TC_WANT_NONE)
+        self.consume(e)
+        let t = self.final_type(e)
+        if t < 0 || self.has_error(t) || self.is_void(t) || self.is_never(t) {
+            return
+        }
+        var msg = StringBuilder()
+        try! msg.append("this `break` gives its loop a value of type `")
+        try! msg.append(self.type_text(t))
+        try! msg.append("`, and nothing reads that loop's value: ")
+        let depth = self.loop_breaks.len()
+        if depth > 1 && self.loop_breaks[depth - 2] >= 0 {
+            try! msg.append("a `break` leaves the innermost loop alone, so name that loop's value and `break` with it from the outer one, ")
+        } else {
+            try! msg.append("name it, as in `let found = while …`, ")
+        }
+        try! msg.append("or write `break` with no value")
+        self.refuse(s, "loop.unused-value", msg.build())
+    }
+
+    // `break None` out of a loop whose value is an Optional already.
+    func refuse_break_none(&var self, e: Int, slot: Int) {
+        var msg = StringBuilder()
+        try! msg.append("this loop's value is an Optional, `Some` of what a `break` gives and `None` with no value")
+        if slot >= 0 {
+            try! msg.append(", and its `break`s give `")
+            try! msg.append(self.type_text(slot))
+            try! msg.append("`")
+        }
+        try! msg.append(": write `break` alone to end the loop with `None`")
+        self.refuse(e, "type.mismatch", msg.build())
+        let poisoned = self.error_type
+        let _ = self.set_type(e, poisoned, false)
+        self.set_use(e, TcUse.Temp)
     }
 
     // `continue`, which restarts the innermost loop of its function body.
@@ -2422,6 +2561,7 @@ extension TcProgram {
     //     check_returned
     //     check_body_tail
     //     check_branch
+    //     check_break_value
     //     check_payload
     //     check_compound_value
     //     check_element
@@ -4049,6 +4189,7 @@ extension TcProgram {
             case ClosureTail -> "the closure's result",
             case Let -> "the optional it is wrapped in",
             case Branch -> "the value the branch hands on",
+            case Break -> "the value the `break` gives its loop",
             case _ -> "this position"
         }
         self.refuse_escape(e, holder)
@@ -4105,6 +4246,10 @@ extension TcProgram {
         self.expect(e, slot, TcPosition.Branch, false)
     }
 
+    func check_break_value(&var self, e: Int, slot: Int) -> Int {
+        self.expect(e, slot, TcPosition.Break, false)
+    }
+
     public func check_payload(&var self, e: Int, slot: Int) {
         let _ = self.expect(e, slot, TcPosition.Payload, false)
     }
@@ -4140,6 +4285,7 @@ extension TcProgram {
             case Return -> "the function's result",
             case Tail -> "the function's result, which the body's last expression is",
             case Branch -> "the value the branches merge into",
+            case Break -> "the value this loop's `break`s give",
             case Payload -> "the payload field",
             case Compound -> "the compound assignment's target",
             case Element -> "the collection's element",
@@ -4166,6 +4312,7 @@ extension TcProgram {
             case Return -> TcAllowance(optionals: TC_ANY_DEPTH, results: 1, erases: true, widens: true),
             case Tail -> TcAllowance(optionals: TC_ANY_DEPTH, results: 1, erases: true, widens: true),
             case Branch -> self.branch_allow,
+            case Break -> self.branch_allow,
             case Payload -> TcAllowance(optionals: 1, results: 1, erases: false, widens: true),
             case Compound -> TcAllowance(optionals: 1, results: 1, erases: false, widens: false),
             case Element -> TcAllowance(optionals: 1, results: 1, erases: false, widens: true),
@@ -4324,17 +4471,17 @@ extension TcProgram {
             case Expr_Closure -> self.closure_expr(e, want),
             case Expr_If -> self.if_expr(e, want),
             case Expr_Match -> self.match_expr(e, want),
-            case Expr_While_Conditional -> self.while_expr(e),
-            case Expr_While_Infinite -> self.while_expr(e),
-            case Expr_WhileLet_Let -> self.while_let_expr(e),
-            case Expr_WhileLet_Var -> self.while_let_expr(e),
-            case Expr_While_Reference -> self.while_borrow_expr(e),
-            case Expr_While_Chain -> self.while_borrow_expr(e),
-            case Expr_While_Borrow -> self.while_borrow_expr(e),
-            case Expr_For_Plain -> self.for_expr(e, false, false),
-            case Expr_For_Var -> self.for_expr(e, false, true),
-            case Expr_For_Reference -> self.for_expr(e, true, true),
-            case Expr_For_Borrow -> self.for_borrow_expr(e, alt),
+            case Expr_While_Conditional -> self.while_expr(e, want),
+            case Expr_While_Infinite -> self.while_expr(e, want),
+            case Expr_WhileLet_Let -> self.while_let_expr(e, want),
+            case Expr_WhileLet_Var -> self.while_let_expr(e, want),
+            case Expr_While_Reference -> self.while_borrow_expr(e, want),
+            case Expr_While_Chain -> self.while_borrow_expr(e, want),
+            case Expr_While_Borrow -> self.while_borrow_expr(e, want),
+            case Expr_For_Plain -> self.for_expr(e, false, false, want),
+            case Expr_For_Var -> self.for_expr(e, false, true, want),
+            case Expr_For_Reference -> self.for_expr(e, true, true, want),
+            case Expr_For_Borrow -> self.for_borrow_expr(e, alt, want),
             case Borrow_Block -> self.borrow_block(e, want),
             case Borrow_Place_Shared -> self.borrow_place(e, false),
             case Borrow_Place_Var -> self.borrow_place(e, true),
@@ -8514,7 +8661,7 @@ extension TcProgram {
         }
         let joined = self.join_alias(bt, merged, &peers)
         if joined < 0 {
-            self.refuse_no_common_type(tail, merged, bt)
+            self.refuse_no_common_type(tail, merged, bt, TcPosition.Branch)
             return merged
         }
         if joined != bt {
@@ -9851,7 +9998,7 @@ extension TcProgram {
                 bt = self.check_block(block, TC_WANT_STMT, TcTail.Branch)
             } else if want < 0 && slot >= 0 && self.arm_merges(tail, slot) {
                 bt = self.check_block(block, TC_WANT_NONE, TcTail.Branch)
-                slot = self.merge_arm(tail, bt, slot, &var tails)
+                slot = self.merge_arm(tail, bt, slot, &var tails, TcPosition.Branch)
             } else if slot >= 0 {
                 bt = self.check_block(block, slot, TcTail.Branch)
                 self.check_branch_value(block, bt, slot)
@@ -9981,7 +10128,7 @@ extension TcProgram {
     // whose tails are `tails` and whose merged type is `merged`: the merged
     // type is the arm type every other widens into losslessly, and each arm
     // records its widening. Returns the merged type.
-    func merge_arm(&var self, tail: Int, bt: Int, merged: Int, tails: &var Vector<Int>) -> Int {
+    func merge_arm(&var self, tail: Int, bt: Int, merged: Int, tails: &var Vector<Int>, pos: TcPosition) -> Int {
         if self.is_never(bt) || self.has_error(bt) || bt == merged {
             self.note_tail(tail, &var tails)
             return merged
@@ -10012,15 +10159,16 @@ extension TcProgram {
             self.note_tail(tail, &var tails)
             return bt
         }
-        self.refuse_no_common_type(tail, merged, bt)
+        self.refuse_no_common_type(tail, merged, bt, pos)
         merged
     }
 
     // Peer `tail`, of type `bt`, that joins no peer before it, of type
     // `merged`.
-    func refuse_no_common_type(&var self, tail: Int, merged: Int, bt: Int) {
+    func refuse_no_common_type(&var self, tail: Int, merged: Int, bt: Int, pos: TcPosition) {
         var msg = StringBuilder()
-        try! msg.append("the branches have no common type: `")
+        try! msg.append(if pos == TcPosition.Break { "this loop's `break`s" } else { "the branches" })
+        try! msg.append(" have no common type: `")
         let (first, second) = self.type_texts(merged, bt)
         try! msg.append(first)
         try! msg.append("` and `")
@@ -10919,7 +11067,7 @@ extension TcProgram {
     // lend, and lends nothing to the head.
     func head_lend(&var self, e: Int) -> Int {
         let at = self.unparen(e)
-        let c = self.call_at[at]
+        let c = self.own_call(at)
         if c < 0 || self.calls[c].target < 0 {
             return TC_HEAD_VALUE
         }
@@ -11286,7 +11434,7 @@ extension TcProgram {
             var bt = -1
             if not stmt && want < 0 && slot >= 0 && self.arm_merges(tail, slot) {
                 bt = self.arm_body(body, false, -1)
-                slot = self.merge_arm(tail, bt, slot, &var tails)
+                slot = self.merge_arm(tail, bt, slot, &var tails, TcPosition.Branch)
             } else {
                 bt = self.arm_body(body, stmt, slot)
                 if not stmt && not self.is_never(bt) && not self.has_error(bt) {
@@ -11355,32 +11503,27 @@ extension TcProgram {
     }
 
     // `while cond { }` and `while { }`, which diverges when nothing breaks it.
-    func while_expr(&var self, e: Int) -> Int {
+    func while_expr(&var self, e: Int, want: Int) -> Int {
         let infinite = self.has_alt(e, Alt.Expr_While_Infinite)
-        var breaks = 0
+        var t = self.void_type()
         let n = self.child_count(e)
         var k = 0
         while k < n {
             let c = self.child(e, k)
             if not self.is_leaf(c) {
                 if self.has_alt(c, Alt.Stmt_Block) {
-                    breaks = self.check_loop_body(c)
+                    t = self.check_loop_body(c, want, not infinite)
                 } else {
                     self.check_condition(c)
                 }
             }
             k = k + 1
         }
-        if infinite && breaks == 0 {
-            let t = self.never_type()
-            return self.set_type(e, t, false)
-        }
-        let t = self.void_type()
         self.set_type(e, t, false)
     }
 
     // THE LOOP-BODY FUNNEL: `block`, the body of a loop whose head is checked
-    // already, and the count of the `break`s in it that are the loop's own. A
+    // already, and the type its own `break`s give the loop (`loop_type`). A
     // loop is open for its body alone: a `break` or a `continue` in its head,
     // `while if done { break } else { more() } { … }`, belongs to the loop
     // around it, as lowering has it, so an infinite one around it is left and
@@ -11390,10 +11533,133 @@ extension TcProgram {
     //     while_let_expr
     //     while_borrow_expr
     //     for_expr
-    func check_loop_body(&var self, block: Int) -> Int {
+    func check_loop_body(&var self, block: Int, want: Int, conditional: Bool) -> Int {
+        let slot = self.loop_slot(want, conditional)
+        var allow = self.branch_allow
+        if conditional {
+            // The loop's own Optional stands outside what its `break`s give,
+            // and a Result goes outside that one.
+            allow.results = 0
+            allow.erases = false
+        }
+        try! self.loop_values.push(TcLoopValue(conditional: conditional, discarded: want == TC_WANT_STMT, slot: slot,
+                                               expected: slot >= 0, allow: allow, tails: Vector<Int>(),
+                                               waiting: Vector<Int>(), bare: -1, valued: -1, failed: false))
         try! self.loop_breaks.push(0)
         let _ = self.check_block(block, TC_WANT_STMT, TcTail.Plain)
-        self.pop_loop()
+        self.loop_type()
+    }
+
+    // What the `break`s of a loop give where `want` is expected of the loop:
+    // `want` itself, or for a conditional loop, whose value is an Optional of
+    // theirs, what that Optional holds; -1 for no expectation. Of an Optional
+    // of an Optional the loop's is the outer one.
+    func loop_slot(&var self, want: Int, conditional: Bool) -> Int {
+        if want < 0 || not conditional || self.has_error(want) {
+            return if want < 0 { -1 } else { want }
+        }
+        var at = want
+        if self.is_result(at) {
+            at = self.arg_of(at, 0)
+        }
+        if self.is_optional(at) {
+            return self.arg_of(at, 0)
+        }
+        // A position that takes no Optional still types a literal, so the one
+        // refusal is the loop's (`loop_hint`).
+        if self.is_alias(at) || self.is_void(at) { -1 } else { at }
+    }
+
+    // THE LOOP'S TYPE, as its body ends: `Never` for a `while { }` with no
+    // `break`, `Void` where no `break` gives a value, and else what they
+    // merge into, in an Optional for a loop that can end without one. There
+    // each value is wrapped where it stands, and a `break` with no value
+    // gives the `None` the loop's end does.
+    func loop_type(&var self) -> Int {
+        let at = self.loop_values.len() - 1
+        let waiting = tc_copy_ints(&self.loop_values[at].waiting)
+        var k = 0
+        while k < waiting.len() {
+            self.break_value(at, waiting[k])
+            k = k + 1
+        }
+        let breaks = self.pop_loop()
+        guard let loop = self.loop_values.pop() else {
+            return self.error_type
+        }
+        if not loop.conditional && breaks == 0 {
+            return self.never_type()
+        }
+        if loop.discarded || loop.valued < 0 {
+            return self.void_type()
+        }
+        if loop.failed {
+            return self.error_type
+        }
+        if loop.tails.len() == 0 {
+            // No `break` value is ever reached.
+            return if loop.conditional || loop.bare >= 0 { self.void_type() } else { self.never_type() }
+        }
+        let t = loop.slot
+        if not loop.conditional {
+            if loop.bare >= 0 && not self.is_void(t) && not self.has_error(t) {
+                self.refuse_bare_break(loop.bare, t)
+            }
+            return t
+        }
+        if self.has_error(t) {
+            return t
+        }
+        let wrapped = self.mk_optional(t)
+        let allow = TcAllowance(optionals: 1, results: 0, erases: false, widens: false)
+        k = 0
+        while k < loop.tails.len() {
+            let tail = loop.tails[k]
+            k = k + 1
+            if self.final_type(tail) == t {
+                let _ = self.coerce(tail, t, wrapped, allow)
+            }
+        }
+        wrapped
+    }
+
+    // `break` statement `s` with no value, out of a `while { }` whose other
+    // `break`s give `t`.
+    func refuse_bare_break(&var self, s: Int, t: Int) {
+        var msg = StringBuilder()
+        try! msg.append("this `break` gives no value, and another `break` of this `while \{ \}` gives `")
+        try! msg.append(self.type_text(t))
+        try! msg.append("`: each of them has to give the loop's value, as `break value`")
+        self.refuse(s, "type.mismatch", msg.build())
+    }
+
+    // The way out where loop `e`, which can end with no `break` and so gives
+    // the Optional `from`, stands where `slot` is expected. Empty for
+    // anything else.
+    func loop_hint(&var self, e: Int, from: Int, slot: Int) -> String {
+        let at = self.unparen(e)
+        guard let alt = self.node_alt(at) else {
+            return ""
+        }
+        if alt == Alt.Expr_While_Infinite || not tc_is_loop_alt(alt) || not self.is_optional(from) {
+            return ""
+        }
+        let payload = self.arg_of(from, 0)
+        let allow = TcAllowance(optionals: 1, results: 1, erases: false, widens: true)
+        if self.fit(payload, slot, allow) <= TC_FIT_NONE {
+            return ""
+        }
+        var out = StringBuilder()
+        let word = if self.text(self.node_module(at), at).starts_with("for") { "for" } else { "while" }
+        try! out.append(": this `")
+        try! out.append(word)
+        try! out.append("` can end with no `break`, and its value is then `None`. Give a value for that case, as `(")
+        try! out.append(word)
+        try! out.append(" … \{ … \}) ?? other`")
+        if word.equals("while") {
+            try! out.append(", or write `while \{ … \}`, which ends only by a `break`")
+        }
+        out.build()
     }
 
     // The innermost loop's count of `break`s, as it closes.
@@ -11414,7 +11680,7 @@ extension TcProgram {
     }
 
     // `while let x = e { }`.
-    func while_let_expr(&var self, e: Int) -> Int {
+    func while_let_expr(&var self, e: Int, want: Int) -> Int {
         let target = self.res.first_node_child(e)
         var subject = -1
         var block = -1
@@ -11432,15 +11698,15 @@ extension TcProgram {
             k = k + 1
         }
         self.check_optional_binding(e, target, subject, PatternHead.WhileLet)
-        let _ = self.check_loop_body(block)
-        let t = self.void_type()
+        let t = self.check_loop_body(block, want, true)
         self.set_type(e, t, false)
     }
 
     // `while &var x = e { }`, a `while` over a condition chain, and the
     // deprecated `while borrow let` and `while borrow var`: a loop whose head is
     // a node of its own, asked afresh each pass.
-    func while_borrow_expr(&var self, e: Int) -> Int {
+    func while_borrow_expr(&var self, e: Int, want: Int) -> Int {
+        var t = self.void_type()
         let n = self.child_count(e)
         var k = 0
         while k < n {
@@ -11450,12 +11716,11 @@ extension TcProgram {
                 continue
             }
             if self.has_alt(c, Alt.Stmt_Block) {
-                let _ = self.check_loop_body(c)
+                t = self.check_loop_body(c, want, true)
             } else {
                 self.check_head(c, PatternHead.WhileLet)
             }
         }
-        let t = self.void_type()
         self.set_type(e, t, false)
     }
 
@@ -11464,7 +11729,7 @@ extension TcProgram {
     // `LendingIterator`. The construct wraps a `Borrow_For_Let` or
     // `Borrow_For_Var` node that holds the target, head and body, so the
     // loop's call record is keyed by that node.
-    func for_borrow_expr(&var self, e: Int, alt: Alt) -> Int {
+    func for_borrow_expr(&var self, e: Int, alt: Alt, want: Int) -> Int {
         let inner = self.res.first_node_child(e)
         let writable = inner >= 0 && self.has_alt(inner, Alt.Borrow_For_Var)
         if inner < 0 || not (writable || self.has_alt(inner, Alt.Borrow_For_Let)) {
@@ -11472,7 +11737,7 @@ extension TcProgram {
             let poisoned = self.error_type
             return self.set_type(e, poisoned, false)
         }
-        let t = self.for_expr(inner, true, writable)
+        let t = self.for_expr(inner, true, writable, want)
         self.set_type(e, t, false)
     }
 
@@ -11483,7 +11748,7 @@ extension TcProgram {
     // loop is `for var` (`writable`) and the concrete `next` lends `&var`.
     // Over an `Iterator`, `for var` binds each owned item mutably.
     // (SL:borrowing §2.6)
-    func for_expr(&var self, e: Int, spelled_borrow: Bool, writable: Bool) -> Int {
+    func for_expr(&var self, e: Int, spelled_borrow: Bool, writable: Bool, want: Int) -> Int {
         let target = self.res.first_node_child(e)
         let body = self.res.last_node_child(e)
         var seq = -1
@@ -11524,8 +11789,7 @@ extension TcProgram {
             self.require_irrefutable(target, PatternHead.For)
             self.bind_target(target, item, TcOrigin.Temporary)
         }
-        let _ = self.check_loop_body(body)
-        let v = self.void_type()
+        let v = self.check_loop_body(body, want, true)
         self.set_type(e, v, false)
     }
 
@@ -20925,6 +21189,9 @@ extension TcProgram {
         }
         if hint.len() == 0 {
             hint = self.forced_chain_hint(e, from, slot)
+        }
+        if hint.len() == 0 {
+            hint = self.loop_hint(e, from, slot)
         }
         let reason = self.allowance_reason(from, slot, allow)
         if hint.len() == 0 && reason.len() == 0 {

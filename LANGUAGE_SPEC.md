@@ -45,8 +45,7 @@ is marked pending with that issue.
 
 ## 2. Basic Syntax
 
-**Status: implemented**, except the valued `break` (SL-674), whose examples
-below are marked pending.
+**Status: implemented.**
 Infinite loops are written `while { }`; there is no `loop` keyword.
 
 ### Statement Boundaries
@@ -1018,21 +1017,44 @@ match code {
 }
 ```
 
-An infinite loop is an expression whose value is the `break` value (`while { }`
-is the idiom; there is no `loop` keyword). The valued `break` is not built in
-`sawc` yet:
+#### Loops that give a value
 
-```saw-pending SL-674
+A loop is an expression. `break value` ends it and gives it `value`:
+
+```saw
 func main() {
-    let found = true
-    let result = while {
-        if found {
-            break 42
-        }
+    var tries = 0
+    let answer = while {                    // ends only by `break`: an Int
+        tries += 1
+        if tries * tries > 50 { break tries }
     }
-    print(result)           // prints: 42
+    print(answer)                           // prints: 8
+
+    let names: Vector<String> = ["ada", "bob"]
+    let at = for i in 0..names.len() {      // can run out: an Int?
+        if names[i] == "bob" { break i }
+    }
+    print(at ?? -1)                         // prints: 1
 }
 ```
+
+A `while { }` has the type of its `break` values. Every other loop, a `while`
+with a condition, a `while let` and a `for`, can end without a `break`, so its
+type is an Optional of theirs, and its value is `None` when it does. There a
+plain `break` gives `None` too, and `break None` is refused unless the other
+values are Optionals themselves. In a `while { }` a plain `break` beside a
+valued one is refused.
+
+The values of a loop's `break`s merge as the arms of an `if` do (see
+[Value-branch arms are transfers](#value-branch-arms-are-transfers)), and an
+expected type reaches each of them. One thing differs: in a loop that can run
+out, a plain value beside a `Result` is refused and not wrapped in one. The
+value is made before the loop's scopes end, so it may be read through a lend or
+moved out of the body's own bindings.
+
+A loop that stands as a statement reads no value, so a valued `break` in it is
+refused (`loop.unused-value`). Write `let _ =` before the loop to discard one on
+purpose. A `break` whose value is `Void` is allowed there.
 
 #### The `else` block of a `guard`
 
@@ -1108,8 +1130,7 @@ Two boundaries decide whether a loop diverges.
 
 **A `break` anywhere in the loop's own body cancels it**, valued or not, and
 every break form keeps the typing it already had: `break v` out of an infinite
-loop yields `T`, out of a conditional loop `T?` (not built in `sawc` yet,
-SL-674). The break belongs to the
+loop yields `T`, out of any other loop `T?`. The break belongs to the
 innermost loop enclosing it, so one inside a NESTED loop leaves the outer
 conditionless loop diverging. A `return` is not a break — a loop whose only
 exits are returns still diverges, because nothing continues past the loop
@@ -10109,9 +10130,8 @@ Per arm, and only one arm runs, so `if flag { move a } else { move a }` is
 legal and `if flag { move a } else { Res(w: 1) }` is too. The constructs the
 rule covers are the ones whose value is a block tail they hand on: a value
 `if`, an `if let`, a `match`, an inline `catch`, a `try { } catch { }` block,
-and `break <value>`, whose merged home is the loop's (not built in `sawc` yet,
-SL-674). Reading a `Copy` value in an arm retains it, the same as reading one
-anywhere else.
+and `break <value>`, whose merged home is the loop's. Reading a `Copy` value in
+an arm retains it, the same as reading one anywhere else.
 
 #### A body that ends in a statement
 
@@ -12397,10 +12417,6 @@ Observable rules:
   and never completed, and a suspending free function or method reached codegen
   as a call to a body the transform had already split into resume bodies. Treat
   all of it as working now and SUSPECT in older builds.
-  One boundary stays: a `while` in VALUE position whose condition suspends is
-  refused with a clean error at the call, because a value `while` produces its
-  result through a `break <value>` and a value-producing `break` out of a
-  suspension-spanning loop is itself unsupported (below).
 - **Error handling across a suspension (design 196).** Every spelling of the
   error surface works in a body that suspends, at the same tiers it works in a
   sync one.
@@ -12512,8 +12528,7 @@ Observable rules:
   loop it names. The transform rewrites the inline form into the block form it
   means, so both spellings take the same CFG split.
 - **Not yet supported** (rejected with a diagnostic anchored at the user's source
-  line, not miscompiled): a value-producing `break` out of a suspension-spanning
-  loop (not built in `sawc` yet, SL-674); and a suspending
+  line, not miscompiled): a suspending
   `try { … } catch { … }` block whose try body raises TWO OR MORE distinct error
   types, where the catch would bind a union the split lowering cannot build
   (write one block per error type, or handle each call with an inline

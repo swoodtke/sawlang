@@ -3,8 +3,9 @@
 // fix: none
 // `unheld-lend` stays quiet for a name, one that begins with `_` too, which
 // holds the lend; for `.is_some()`; for a pattern that tests the payload; for
-// an arm no lent place reaches; for an accessor whose close runs nothing; and
-// for an owned Optional (SL-1391)
+// an arm no lent place reaches; for an accessor whose close runs nothing; for
+// an owned Optional; and for what a `for` over a lending iterator gives, which
+// is a value of its own (SL-1391)
 
 import std.spinlock.{SpinLock}
 
@@ -14,6 +15,18 @@ extension Shelf {
     func top(&var self) borrows -> &var Int? {
         guard self.items.len() > 0 else { return None }
         lend self.items[0]
+    }
+}
+
+struct Steps: NoCopy { at: Int }
+
+extension Steps: LendingIterator {
+    type Item = Int
+    func next(&var self) borrows -> &var Int? {
+        if self.at == 3 { return None }
+        self.at += 1
+        lend self.at
+        print("closed")
     }
 }
 
@@ -44,4 +57,10 @@ func main() {
     }
     let count: Int? = 3
     if let _ = count { print("count") }
+    var steps = Steps(at: 0)
+    if let _ = (for &var n in steps { if n == 2 { break n } }) { print("found") }
+    match (for &var n in steps { if n == 9 { break n } }) {
+        case Some(_) -> print("found"),
+        case None -> print("ran out")
+    }
 }

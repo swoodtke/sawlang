@@ -1,0 +1,10 @@
+// refuses: type.mismatch at 8:47
+// errors: 1
+// message: the type of the value this loop's `break`s give, and found `Int`
+// two `break`s whose values have no common type, at the second
+
+func main() {
+    var n = 0
+    let x = while { n += 1; if n == 3 { break 42 }; if n == 5 { break "hello" } }
+    print(x)
+}

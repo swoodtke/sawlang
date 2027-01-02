@@ -1,0 +1,10 @@
+// refuses: type.mismatch at 8:18
+// errors: 1
+// message: this `for` can end with no `break`, and its value is then `None`
+// message: (for … { … }) ?? other
+// a `for` read as an `Int` where it can end with no `break`: its value is an Optional
+
+func main() {
+    let x: Int = for i in 0..9 { if i == 4 { break i } }
+    print(x)
+}

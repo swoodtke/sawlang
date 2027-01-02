@@ -62,7 +62,6 @@ last one it accepts and leaves out.
 
 | Feature | Issue | Write instead |
 |---|---|---|
-| `break value` out of a loop | SL-674 | a `var` set before `break` |
 | `b.is<T>()`, `b.take<T>()` on a `Box<any Trait>` | SL-745 | an enum of the errors you need to tell apart |
 | one `try { }` block raising two error types | SL-680 | a block per type, or an inline `catch` |
 | `m[k, default: e]` | SL-990 | `m.get(k) ?? e`, then `m[k] = …` |
@@ -126,6 +125,13 @@ func main() {
   call of a `-> Never` function) fits any expected type. `Result<Never, E>`
   holds an error only: `try e` over one is `Never`, and `try e catch { … }`
   has the type of its block (`Void`, a value, or `Never` when it leaves).
+- **`break value` gives a loop a value.** `while { … break n … }` is an `n`; a
+  `for`, a `while c` or a `while let` is an Optional, `None` when it ran out:
+  `let at = for i in 0..v.len() { if v[i] == x { break i } }`, then
+  `at ?? -1`. There a plain `break` gives `None`. Every `break` moves or copies
+  as a `return` does (`break move item`). A loop nobody reads takes a plain
+  `break` only (`loop.unused-value`). For a nested search, bind the inner
+  loop's value and `break` again.
 - `import`, `type`, `const`, `private` and `consumes` are contextual, so they
   are legal names. `case`, `in`, `init`, `lend`, `match`, `move`, `static` and
   the other words of the spec's Appendix A are not.

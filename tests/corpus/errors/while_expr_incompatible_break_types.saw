@@ -1,5 +1,5 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: break value type `String` incompatible with expected type `Int`
+// EXPECT-ERROR-CONTAINS: expected `String`, the type of the value this loop's `break`s give, and found `Int`
 
 func main() {
     var counter = 0

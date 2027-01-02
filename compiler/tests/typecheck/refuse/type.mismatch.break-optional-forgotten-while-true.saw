@@ -1,0 +1,13 @@
+// refuses: type.mismatch at 8:5
+// errors: 1
+// message: this `while` can end with no `break`
+// message: or write `while { … }`, which ends only by a `break`
+// `while true` is a loop with a condition, and the message points at `while { }`
+
+func f() -> Int {
+    while true { break 4 }
+}
+
+func main() {
+    print(f())
+}

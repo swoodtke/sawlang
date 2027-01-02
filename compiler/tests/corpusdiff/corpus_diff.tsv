@@ -338,7 +338,7 @@ conformance/K128_cow_gate_survives_the_var_self_spelling.saw	pass	judged by its 
 conformance/K129_forwarded_lend_carries_the_window_mode.saw	pass	judged by its own directives	-
 conformance/K133_window_spans_a_suspension.saw	pass	judged by its own directives	-
 conformance/K135_window_conflicts_that_compose.saw	pass	judged by its own directives	-
-conformance/K136_window_release_routes.saw	refused	typecheck slice.not-yet	`syntax.stmt.break` is not in the bootstrap slice yet
+conformance/K136_window_release_routes.saw	pass	judged by its own directives	-
 conformance/K137_window_destruction_order.saw	pass	judged by its own directives	-
 conformance/K138_window_acquire_sequence.saw	pass	judged by its own directives	-
 conformance/K13_mt_sum_under_mutex.saw	pass	judged by its own directives	-
@@ -399,6 +399,7 @@ conformance/K38_std_name_collision_no_frame_on_sync_method.saw	pass	judged by it
 conformance/K39_cross_module_suspending_method_shapes_embed.saw	pass	judged by its own directives	-
 conformance/K40_suspending_match_scrutinee_head.saw	pass	judged by its own directives	-
 conformance/K410_static_string_is_shared_and_never_freed.saw	pass	judged by its own directives	-
+conformance/K411_break_value_closes_windows_before_the_loop_ends.saw	pass	judged by its own directives	-
 conformance/K41_suspending_if_condition_head.saw	pass	judged by its own directives	-
 conformance/K42_suspending_while_condition_head.saw	pass	judged by its own directives	-
 conformance/K43_suspending_for_range_head.saw	pass	judged by its own directives	-
@@ -633,6 +634,7 @@ conformance/V260_guard_never_writes_the_scrutinee.saw	pass	judged by its own dir
 conformance/V261_pattern_payload_never_writes_a_let.saw	pass	judged by its own directives	mutability.immutable: this exclusive borrow of `pair` would let it be written, and `pair` is a `let` binding, which is never written: every binding is initialized where it is declared, so only a `var`
 conformance/V262_absent_lend_arm_holds_no_window.saw	pass	judged by its own directives	-
 conformance/V263_exclusive_getitem_reads_only_a_writable_root.saw	pass	judged by its own directives	mutability.immutable: `Counter.[]` takes `&var self`, so every read through it borrows its receiver exclusively; this use of `c[1]` would let its receiver be written, and `c` is a `let` binding, which
+conformance/V266_break_value_moves_copies_and_ends_once.saw	pass	judged by its own directives	-
 conformance/V26_copy_atomic_local.saw	pass	judged by its own directives	transfer.implicit-copy: this reads a place of type `Atomic<Int>`, which is NoCopy, by value: only a Copy type copies silently; write `move a` to take it, or borrow it
 conformance/V27_atomic_field_no_policy.saw	pass	judged by its own directives	copy.undeclared-policy: `Holder` holds `Holder.n` of type `Atomic<Int>`, which is NoCopy, so it declares its own policy: `extension Holder: NoCopy {}`, or `@synthesize` an ExplicitCopy
 conformance/V28_atomic_holder_declares_nocopy.saw	pass	judged by its own directives	-
@@ -678,7 +680,7 @@ conformance/V75_escaping_and_non_escaping_release_identically.saw	pass	judged by
 conformance/V76_fold_threads_its_accumulator.saw	pass	judged by its own directives	-
 conformance/V77_value_branch_arm_takes_the_move_checkpoint.saw	pass	judged by its own directives	transfer.implicit-copy: this reads a place of type `V77_value_branch_arm_takes_the_move_checkpoint.Res`, which is NoCopy, by value: only a Copy type copies silently; write `move a` to take it, or borr
 conformance/V78_value_arm_refusal_is_position_blind.saw	pass	judged by its own directives	transfer.implicit-copy: this reads a place of type `V78_value_arm_refusal_is_position_blind.Res`, which is NoCopy, by value: only a Copy type copies silently; write `move a` to take it, or borrow it
-conformance/V79_every_value_branch_construct_is_a_transfer.saw	refused	typecheck slice.not-yet	`syntax.stmt.break` is not in the bootstrap slice yet
+conformance/V79_every_value_branch_construct_is_a_transfer.saw	pass	judged by its own directives	transfer.implicit-copy: this reads a place of type `V79_every_value_branch_construct_is_a_transfer.Res`, which is NoCopy, by value: only a Copy type copies silently; write `move a` to take it, or borr
 conformance/V80_copy_tier_arm_retains_exactly_once.saw	pass	judged by its own directives	-
 conformance/V81_value_arm_fence_is_narrow.saw	pass	judged by its own directives	-
 conformance/V82_closure_tail_takes_the_transfer_checkpoint.saw	pass	judged by its own directives	transfer.implicit-copy: this reads a place of type `V82_closure_tail_takes_the_transfer_checkpoint.Res`, which is NoCopy, by value: only a Copy type copies silently; write `move r` to take it, or borr
@@ -689,7 +691,7 @@ conformance/V86_self_receiver_read_is_a_transfer.saw	pass	judged by its own dire
 conformance/V87_try_subject_read_is_a_transfer.saw	pass	judged by its own directives	transfer.implicit-copy: this `try` copies its Ok payload, of type `V87_try_subject_read_is_a_transfer.Res`, out of `r`, which keeps it, and `V87_try_subject_read_is_a_transfer.Res` is NoCopy: only a C
 conformance/V88_auto_wrapped_return_is_a_transfer.saw	pass	judged by its own directives	transfer.implicit-copy: this reads a place of type `V88_auto_wrapped_return_is_a_transfer.Res`, which is NoCopy, by value: only a Copy type copies silently; a field is not moved out on its own, so bor
 conformance/V89_forwarding_copy_tier_duplicates_exactly_once.saw	pass	judged by its own directives	-
-conformance/V90_forwarding_fence_is_narrow.saw	refused	typecheck slice.not-yet	`syntax.stmt.break` is not in the bootstrap slice yet
+conformance/V90_forwarding_fence_is_narrow.saw	pass	judged by its own directives	-
 conformance/V91_try_catch_copies_per_path.saw	pass	judged by its own directives	-
 conformance/V92_merged_results_copy_once.saw	pass	judged by its own directives	-
 conformance/V93_specialization_judges_the_instance.saw	pass	judged by its own directives	-
@@ -957,6 +959,7 @@ coro_try_propagate_suspending.saw	pass	judged by its own directives	-
 coro_tuple_across_suspend.saw	pass	judged by its own directives	-
 coro_unconsumed_result.saw	pass	judged by its own directives	-
 coro_value_inline_catch_hosts_a_move.saw	pass	judged by its own directives	-
+coro_value_while_suspending_condition.saw	pass	judged by its own directives	-
 coro_while_head_move_reevaluates_per_iteration.saw	pass	judged by its own directives	-
 coro_wildcard_discards_own_slots.saw	pass	judged by its own directives	-
 crossmodule_embed_annotation_positions.saw	pass	judged by its own directives	-
@@ -1026,7 +1029,7 @@ df140h_std_private_static.saw	pass	judged by its own directives	-
 df140h_std_private_static_two_files.saw	pass	judged by its own directives	-
 df151b_implicit_tier_transfers.saw	pass	judged by its own directives	-
 df151c_optional_dest_copy.saw	pass	judged by its own directives	-
-df151d_match_temporary_scrutinee.saw	refused	typecheck slice.not-yet	`syntax.stmt.break` is not in the bootstrap slice yet
+df151d_match_temporary_scrutinee.saw	pass	judged by its own directives	-
 df151e_optional_element_array.saw	pass	judged by its own directives	-
 df151e_optional_element_repeat_error.saw	pass	judged by its own directives	transfer.implicit-copy: a repeat literal needs a freely copyable element, and `df151e_optional_element_repeat_error.Handle?` is NoCopy: write the elements out, or build the array from a Copy value
 df151f_tuple_drop_glue.saw	pass	judged by its own directives	-
@@ -1251,7 +1254,6 @@ errors/coro_spawn_suspending_recursion.saw	pass	judged by its own directives	cor
 errors/coro_suspending_closure_body_at_a_user_method_call.saw	pass	judged by its own directives	effect.closure-suspends: a closure body that suspends allocates its frame on the heap at each call through its value, and this calls `yield_now`, which may suspend — `--no-hidden-alloc` forbids alloca
 errors/coro_suspending_closure_body_in_a_visitor.saw	pass	judged by its own directives	effect.closure-suspends: a closure body that suspends allocates its frame on the heap at each call through its value, and this calls `yield_now`, which may suspend — `--no-hidden-alloc` forbids alloca
 errors/coro_suspending_recursion.saw	pass	judged by its own directives	coro.suspending-cycle: suspending recursion allocates a frame on the heap at each level: the cycle `loop -> loop` — `--no-hidden-alloc` forbids allocations the source does not name; break the cycle (a
-errors/coro_value_while_suspending_condition.saw	refused	typecheck slice.not-yet	`syntax.stmt.break` is not in the bootstrap slice yet
 errors/default_type_param_bound.saw	pass	judged by its own directives	type.bound: `Int` does not satisfy `Marker`, the bound on `A` of `Crate`
 errors/default_type_param_too_few.saw	pass	judged by its own directives	infer.failed: cannot infer type argument `B` of `Pair`: nothing in the call determines it; write `Pair<A, B>` with an argument for each
 errors/deinit_needs_copy_policy.saw	pass	judged by its own directives	conformance.deinit: `Res` conforms to `Deinit` directly, and `Deinit` takes no conformance: a hand-written `deinit` goes in the type's copy policy, `NoCopy`, `ExplicitCopy` or `Copy`
@@ -1295,7 +1297,7 @@ errors/explicit_copy_containment.saw	pass	judged by its own directives	copy.unde
 errors/extern_export_signature_disagree.saw	pass	judged by its own directives	export.signature-disagree: `hook` is exported here as `(Int32) -> Int32`, but an `extern` declaration of the same symbol, in `extern_export_signature_disagree`, declares it `(Int) -> Int`: the program
 errors/fixed_width_arith_literal_out_of_range.saw	pass	judged by its own directives	type.mismatch: integer literal 999 does not fit in `Int8` (range -128..=127)
 errors/fixedstringbuilder_below_five_bytes.saw	pass	judged by its own directives	static_assert.failed: static assertion failed: FixedStringBuilder needs at least 5 bytes: the truncation marker and terminator take four, at `std.fixedbuf.FixedStringBuilder.init() args 4`
-errors/for_head_is_a_transfer.saw	refused	typecheck slice.not-yet	`syntax.stmt.break` is not in the bootstrap slice yet
+errors/for_head_is_a_transfer.saw	pass	judged by its own directives	transfer.implicit-copy: a `for` advances its iterator, and `it` is a read-only place of type `for_head_is_a_transfer.Counter`, which is NoCopy and so has no copy for the loop to advance: declare it `v
 errors/for_iter_body_mutates_the_collection.saw	pass	judged by its own directives	loan.window-root: `v` is borrowed exclusively here while the window of `iter` opened at 21:14 holds `v` shared until the window closes; a window charges its whole root until it closes, so the root is
 errors/forwarded_lend_cannot_upgrade_an_inner_shared_lend.saw	pass	judged by its own directives	subscript.role: this subscript is used as a writable place: its `[]` lends read-only (`forwarded_lend_cannot_upgrade_an_inner_shared_lend.Inner` declares or derives no such role)
 errors/forwarding_capture_escaping.saw	pass	judged by its own directives	escaping.stored: `f` is a non-escaping function value, a parameter whose type does not say `escaping` or a binding of one, and an escaping closure that captures it holds it past the call: mark the par
@@ -1614,7 +1616,7 @@ errors/weak_export_signature_disagree.saw	pass	judged by its own directives	expo
 errors/while_break_not_never.saw	pass	judged by its own directives	type.mismatch: expected `Never`, the type of the function's result, which the body's last expression is, and found `Void`
 errors/while_break_outside_loop.saw	pass	judged by its own directives	loop.outside: `break` is outside any loop of this function
 errors/while_continue_outside_loop.saw	pass	judged by its own directives	loop.outside: `continue` is outside any loop of this function
-errors/while_expr_incompatible_break_types.saw	refused	typecheck slice.not-yet	`syntax.stmt.break` is not in the bootstrap slice yet
+errors/while_expr_incompatible_break_types.saw	pass	judged by its own directives	type.mismatch: expected `String`, the type of the value this loop's `break`s give, and found `Int`
 errors/while_never_unreachable_after.saw	pass	judged by its own directives	type.mismatch: expected `Never`, the type of the function's result, which the body's last expression is, and found `Void`
 errors/while_true_not_never.saw	pass	judged by its own directives	type.mismatch: expected `Never`, the type of the function's result, which the body's last expression is, and found `Void`
 errors/window_acquire_mutating_argument.saw	pass	judged by its own directives	loan.nested-call: `b` is borrowed by a nested call in this argument list while `b` is also the receiver of the call at 51:14, which borrows it for the whole call; bind the nested call's result in a st
@@ -1766,10 +1768,10 @@ float_methods.saw	pass	judged by its own directives	-
 float_text_format.saw	pass	judged by its own directives	-
 float_text_parse_vectors.saw	pass	judged by its own directives	-
 float_text_shortest_vectors.saw	pass	judged by its own directives	-
-for_head_transfer_accepts.saw	refused	typecheck slice.not-yet	`syntax.stmt.break` is not in the bootstrap slice yet
+for_head_transfer_accepts.saw	pass	judged by its own directives	-
 for_loop_break.saw	pass	judged by its own directives	-
 for_loop_continue.saw	pass	judged by its own directives	-
-for_loop_expr.saw	refused	typecheck slice.not-yet	`syntax.stmt.break` is not in the bootstrap slice yet
+for_loop_expr.saw	pass	judged by its own directives	-
 for_loop_nested.saw	pass	judged by its own directives	-
 for_loop_simple.saw	pass	judged by its own directives	-
 force_unwrap_panic.saw	pass	judged by its own directives	-
@@ -2401,7 +2403,7 @@ qualified_call_literal_adopts_parameter_width.saw	pass	judged by its own directi
 qualified_call_threads_the_callee_signature.saw	pass	judged by its own directives	-
 qualified_type_declaration_slots.saw	pass	judged by its own directives	-
 qualified_type_in_declaration_slot.saw	pass	judged by its own directives	-
-range_inclusive_basics.saw	refused	typecheck slice.not-yet	`syntax.stmt.break` is not in the bootstrap slice yet
+range_inclusive_basics.saw	pass	judged by its own directives	-
 range_inclusive_intmax.saw	pass	judged by its own directives	-
 raw_string_refusal_body.saw	pass	judged by its own directives	-
 reactor_cross_thread_wake.saw	refused	typecheck member.through-pointer	`lock` is a method of the payload, `std.mutex.Mutex<Int>`, not of the `Arc`; reach it with `entered.value().lock(…)`
@@ -2896,9 +2898,9 @@ visibility_std_private_name_no_hint_error.saw	pass	judged by its own directives	
 void_if_chain_tail.saw	pass	judged by its own directives	-
 void_match_in_closure.saw	pass	judged by its own directives	-
 while_break_continue.saw	pass	judged by its own directives	-
-while_expr_conditional_found.saw	refused	typecheck slice.not-yet	`syntax.stmt.break` is not in the bootstrap slice yet
-while_expr_conditional_not_found.saw	refused	typecheck slice.not-yet	`syntax.stmt.break` is not in the bootstrap slice yet
-while_expr_infinite.saw	refused	typecheck slice.not-yet	`syntax.stmt.break` is not in the bootstrap slice yet
+while_expr_conditional_found.saw	pass	judged by its own directives	-
+while_expr_conditional_not_found.saw	pass	judged by its own directives	-
+while_expr_infinite.saw	pass	judged by its own directives	-
 while_infinite.saw	pass	judged by its own directives	-
 while_let_channel_drain.saw	pass	judged by its own directives	-
 while_let_drain.saw	pass	judged by its own directives	-
@@ -2913,7 +2915,7 @@ while_let_suspending_try_catch.saw	pass	judged by its own directives	-
 while_let_tuple_over_suspension.saw	pass	judged by its own directives	-
 while_let_value_position_refused.saw	pass	judged by its own directives	type.void-binding: cannot bind `r` to an expression of type `Void` — it produces no value: write `_` in its place to evaluate it and bind nothing (`let _ = ...`, `if let _ = ...`, `case Ok(_)`), or ca
 while_nested.saw	pass	judged by its own directives	-
-while_never_break_forms.saw	refused	typecheck slice.not-yet	`syntax.stmt.break` is not in the bootstrap slice yet
+while_never_break_forms.saw	pass	judged by its own directives	-
 while_never_diverges.saw	pass	judged by its own directives	-
 while_never_freestanding.saw	pass	judged by its own directives	built
 while_never_sync_context.saw	pass	judged by its own directives	-

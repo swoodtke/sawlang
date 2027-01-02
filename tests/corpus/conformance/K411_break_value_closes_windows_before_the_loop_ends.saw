@@ -1,0 +1,118 @@
+// Conformance row K411 — a valued `break` closes the windows before the loop
+// ends
+//
+// The value is made while the windows it is read through are open, and every
+// window of the body closes before the loop is left, as it does for a
+// `return`: a lend that a held accessor opened, a conditional lend of
+// `while &var`, a lock's block, and the window of a `for` over a lending
+// iterator. The source is free after the loop, so the program writes to each
+// one there.
+//
+// EXPECT: success
+// EXPECT-OUTPUT: open a
+// EXPECT-OUTPUT: close a
+// EXPECT-OUTPUT: 7 70
+// EXPECT-OUTPUT: open 0
+// EXPECT-OUTPUT: close 0
+// EXPECT-OUTPUT: open 1
+// EXPECT-OUTPUT: close 1
+// EXPECT-OUTPUT: 20 3
+// EXPECT-OUTPUT: open 9
+// EXPECT-OUTPUT: none
+// EXPECT-OUTPUT: 5 6
+// EXPECT-OUTPUT: 2 3 1
+// EXPECT-OUTPUT: 20 30 1
+
+import std.mutex.{Mutex}
+
+struct NamedGate: NoCopy { name: String, left: Vector<Int> }
+extension NamedGate {
+    func at(&var self, i: Int) borrows -> &var Int {
+        print("open {self.name}")
+        lend self.left[i]
+        print("close {self.name}")
+    }
+}
+
+func held_lend() {
+    var gate = NamedGate(name: "a", left: [7, 8])
+    let got = while {
+        borrow var x = gate.at(0) {
+            let was = x
+            x = 70
+            break was
+        }
+    }
+    try! gate.left.push(9)
+    print("{got} {gate.left[0]}")
+}
+
+struct Gate: NoCopy { left: Vector<Int> }
+extension Gate {
+    func look(&var self, i: Int) borrows -> &var Int? {
+        print("open {i}")
+        if i >= self.left.len() { return None }
+        lend self.left[i]
+        print("close {i}")
+    }
+}
+
+func conditional_lend() {
+    var gate = Gate(left: [10, 20])
+    var i = 0
+    let got = while &var x = gate.look(i) {
+        if x == 20 {
+            x += 1
+            break x - 1
+        }
+        i += 1
+    }
+    try! gate.left.push(1)
+    print("{got!} {gate.left.len()}")
+    let none = while &var x = gate.look(9) { break x }
+    if none.is_none() { print("none") }
+}
+
+func lock() {
+    let lock = Mutex(value: 5)
+    let got = while {
+        borrow var n = lock.lock() {
+            n += 1
+            break n - 1
+        }
+    }
+    print("{got} {lock.get()}")
+}
+
+struct Cells: NoCopy { cells: Vector<Int>, at: Int }
+extension Cells: LendingIterator {
+    type Item = Int
+    func next(&var self) borrows -> &var Int? {
+        if self.at == self.cells.len() { return None }
+        self.at += 1
+        lend self.cells[self.at - 1]
+    }
+}
+
+func lending_for() {
+    var it = Cells(cells: [1, 2, 3], at: 0)
+    let got = for &var p in it {
+        p += 1
+        if p == 3 { break p - 1 }
+    }
+    try! it.cells.push(4)
+    print("{got!} {it.cells[1]} {it.at - 1}")
+    var board = Cells(cells: [10, 20, 30], at: 0)
+    let second = for &var p in board {
+        if p == 20 { p = 30; break p - 10 }
+    }
+    try! board.cells.push(4)
+    print("{second!} {board.cells[1]} {board.at - 1}")
+}
+
+func main() {
+    held_lend()
+    conditional_lend()
+    lock()
+    lending_for()
+}

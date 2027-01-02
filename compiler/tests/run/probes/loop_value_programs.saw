@@ -1,0 +1,234 @@
+// probe: stated
+// about: the loops with a value that programs write: a search, a default, a retry, a parse, an item given away, a nested search, a tail, an argument, a loop every path of which leaves, and a `try` inside one (SL-674)
+// speeds: -O0 -O2
+// leaks: none
+// prints: 2
+// prints: absent
+// prints: 1
+// prints: -1
+// prints: -1
+// prints: try 1
+// prints: try 2
+// prints: try 3
+// prints: 300
+// prints: 42 2
+// prints: 7 1
+// prints: drop 1
+// prints: drop 3
+// prints: found 2
+// prints: drop 2
+// prints: 1,2
+// prints: none
+// prints: 64
+// prints: 0
+// prints: 5
+// prints: 200
+// prints: 0
+// prints: 10
+// prints: -5
+// prints: 3
+// prints: 12
+// prints: error bad
+// prints: caught 7
+
+// A search that gives an index or nothing.
+func search_index() {
+    let names: Vector<String> = ["ada", "bob", "cyd", "dee"]
+    let at = for i in 0..names.len() {
+        if names[i].starts_with("c") { break i }
+    }
+    if let i = at { print(i) }
+    let missing = for i in 0..names.len() {
+        if names[i].starts_with("z") { break i }
+    }
+    if let i = missing { print(i) } else { print("absent") }
+}
+
+// A search with a value for "not found".
+func index_of_first_over(v: &Vector<Int>, limit: Int) -> Int {
+    (for i in 0..v.len() {
+        if v[i] > limit { break i }
+    }) ?? -1
+}
+
+func search_default() {
+    let v: Vector<Int> = [3, 9, 27]
+    print(index_of_first_over(&v, limit: 5))
+    print(index_of_first_over(&v, limit: 50))
+    var n = 1
+    let at = while n < 10 {
+        n *= 2
+        if n == 7 { break n }
+    } ?? -1
+    print(at)
+}
+
+// A retry loop that ends with a value.
+func attempt(n: Int) -> Result<Int, String> {
+    print("try {n}")
+    if n < 3 { return "busy" }
+    n * 100
+}
+
+func retry() {
+    var n = 0
+    let answer = while {
+        n += 1
+        match attempt(n) {
+            case Ok(value) -> break value,
+            case Err(_) -> {}
+        }
+    }
+    print(answer)
+}
+
+// A parse loop: digits until something else, the position it stopped at.
+func number(text: String, from: Int) -> (value: Int, end: Int) {
+    var at = from
+    var value = 0
+    while {
+        if at == text.len() { break (value: value, end: at) }
+        let c = text.byte_at(at) as Int
+        if c < 48 || c > 57 { break (value: value, end: at) }
+        value = value * 10 + (c - 48)
+        at += 1
+    }
+}
+
+func parse() {
+    let a = number("42,7", from: 0)
+    print("{a.value} {a.end}")
+    let b = number("7", from: 0)
+    print("{b.value} {b.end}")
+}
+
+// A `for` that finds an item and gives it away: the others end.
+struct Job: NoCopy { id: Int }
+extension Job { func deinit(&var self) { print("drop {}", self.id) } }
+
+struct Queue: NoCopy { jobs: Vector<Job> }
+extension Queue: Iterator {
+    type Item = Job
+    func next(&var self) -> Job? { self.jobs.pop() }
+}
+
+func take(queue: Queue, id: Int) -> Job? {
+    for job in move queue {
+        if job.id == id { break move job }
+    }
+}
+
+func move_item() {
+    let queue = Queue(jobs: [Job(id: 3), Job(id: 2), Job(id: 1)])
+    if let job = take(move queue, id: 2) { print("found {}", job.id) }
+}
+
+// A nested search: the inner loop's value decides the outer one's.
+struct Cell { row: Int, column: Int }
+
+func find(grid: &Vector<Vector<Int>>, wanted: Int) -> Cell? {
+    for row in 0..grid.len() {
+        let column = for c in 0..grid[row].len() {
+            if grid[row][c] == wanted { break c }
+        }
+        if let c = column { break Cell(row: row, column: c) }
+    }
+}
+
+func nested() {
+    let grid: Vector<Vector<Int>> = [[1, 2], [3, 4, 5]]
+    if let cell = find(&grid, wanted: 5) { print("{cell.row},{cell.column}") }
+    if find(&grid, wanted: 9).is_none() { print("none") }
+}
+
+// A loop as the last expression of a function.
+func power_over(limit: Int) -> Int {
+    var n = 1
+    while {
+        if n > limit { break n }
+        n *= 2
+    }
+}
+
+func first_even(v: &[Int]) -> Int? {
+    for i in 0..v.len() {
+        if v[i] % 2 == 0 { break v[i] }
+    }
+}
+
+func tail() {
+    print(power_over(limit: 50))
+    print(first_even(&[1, 3, 5][..]) ?? 0)
+}
+
+// A loop in an argument, typed by the parameter.
+func show_byte(n: UInt8) { print(n) }
+func maybe_byte(n: UInt8?) { print(n ?? 0) }
+
+func argument() {
+    var i = 0
+    show_byte(while {
+        i += 1
+        if i == 3 { break 5 }
+    })
+    maybe_byte(for k in 0..4 { if k == 2 { break 200 } })
+    maybe_byte(for k in 0..4 { if k == 9 { break 200 } })
+}
+
+// A loop whose every path breaks or returns.
+func once(n: Int) -> Int {
+    let doubled = while {
+        if n < 0 { return n }
+        break n * 2
+    }
+    doubled
+}
+
+func first_of(v: &[Int]) -> Int? {
+    for i in 0..v.len() { break v[i] }
+}
+
+func every_path_leaves() {
+    print(once(5))
+    print(once(-5))
+    print(first_of(&[3, 4][..]) ?? 0)
+}
+
+// A `try` inside: an error leaves the function, a value leaves the loop.
+func parse_int(text: String) -> Result<Int, String> {
+    guard let n = text.to_int() else { return "bad" }
+    n
+}
+
+func first_over(words: &[String], limit: Int) -> Result<Int?, String> {
+    for i in 0..words.len() {
+        let n = try parse_int(words[i])
+        if n > limit { break n }
+    }
+}
+
+func try_inside() {
+    print((try! first_over(&["4", "12", "x"][..], limit: 10)) ?? 0)
+    match first_over(&["4", "x"][..], limit: 10) {
+        case Ok(_) -> print("?"),
+        case Err(e) -> print("error {e}")
+    }
+    let caught = while {
+        let n = try parse_int("x") catch { break 7 }
+        break n
+    }
+    print("caught {caught}")
+}
+
+func main() {
+    search_index()
+    search_default()
+    retry()
+    parse()
+    move_item()
+    nested()
+    tail()
+    argument()
+    every_path_leaves()
+    try_inside()
+}

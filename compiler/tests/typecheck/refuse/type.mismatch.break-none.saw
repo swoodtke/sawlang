@@ -1,0 +1,9 @@
+// refuses: type.mismatch at 7:47
+// errors: 1
+// message: write `break` alone to end the loop with `None`
+// `break None` out of a loop that can run out, whose other values are not Optionals: the loop's `None` is a plain `break`
+
+func main() {
+    let x = for i in 0..9 { if i == 4 { break None }; if i == 7 { break i } }
+    print(x ?? -1)
+}

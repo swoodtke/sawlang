@@ -1,0 +1,9 @@
+// refuses: type.mismatch at 7:34
+// errors: 1
+// message: 300 does not fit
+// the expected type reaches the literal a `break` gives, which must fit it
+
+func main() {
+    let c: UInt8 = while { break 300 }
+    print(c)
+}

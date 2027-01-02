@@ -29,7 +29,7 @@ run of every program must meet its oracle: a fault, a signal or wrong output
 fails. A blocked program is still built, and fails the lane once sawc builds
 it or refuses it by another rule, so the list cannot go stale silently.
 
-COVERAGE: ownership runs a program in 6 of its 6 categories, and 25 of its 26
+COVERAGE: ownership runs a program in 6 of its 6 categories, and 26 of its 26
 Stage 0 programs build; concurrency runs a program in 9 of its 9 categories,
 and 24 of its 25 Stage 0 programs build.
 
@@ -160,6 +160,7 @@ OWNERSHIP = (
         "copies into optional destinations, match scrutinee temporaries, tuple glue, assignment sources",
         twins=(
             CORPUS + "df151c_optional_dest_copy.saw",
+            CORPUS + "df151d_match_temporary_scrutinee.saw",
             # An array of optionals, a tuple's drop glue, a whole-element write
             # through a tuple index, and an assignment source read out of storage.
             CORPUS + "df151e_optional_element_array.saw",
@@ -193,10 +194,7 @@ OWNERSHIP = (
             RUN_LANE + "probes/serialize_derived_partial_failure.saw",
             RUN_LANE + "probes/serialize_derived_init_override.saw",
         ),
-        blocked=(
-            Blocked(CORPUS + "df151d_match_temporary_scrutinee.saw", "slice.not-yet", "SL-674",
-                    "a value-producing `break` is not in the slice"),
-        )),
+        blocked=()),
     Category(
         "hand-off between one task's frames", "a value moved between frames one task owns, dropped on one side",
         twins=(

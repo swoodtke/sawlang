@@ -1,0 +1,12 @@
+// refuses: type.mismatch at 7:39
+// errors: 1
+// message: write `break` alone to end the loop with `None`
+// the same refusal where the loop's position expects an Optional of the values: a function's result
+
+func look() -> Int? {
+    for i in 0..9 { if i == 4 { break None }; if i == 7 { break i } }
+}
+
+func main() {
+    print(look() ?? -1)
+}

@@ -127,7 +127,8 @@ extension TcProgram {
     }
 
     // Whether call `e`'s value is the whole of a `let`'s initializer, a
-    // call argument, an assignment's right side or a `return`'s value.
+    // call argument, an assignment's right side, or a `return`'s or a
+    // `break`'s value.
     func hands_on_whole(&self, e: Int, parents: &TcNodeTable<Int>) -> Bool {
         let up = parents[e]
         if up < 0 {
@@ -136,7 +137,7 @@ extension TcProgram {
         if self.has_alt(up, Alt.Stmt_Let_Mutable) || self.has_alt(up, Alt.Stmt_Let_Immutable) || self.has_alt(up, Alt.Stmt_Assign) {
             return self.res.first_node_child(up) != e
         }
-        self.has_alt(up, Alt.Expr_Argument_Positional) || self.has_alt(up, Alt.Expr_Argument_Labelled) || self.has_alt(up, Alt.Stmt_Return)
+        self.has_alt(up, Alt.Expr_Argument_Positional) || self.has_alt(up, Alt.Expr_Argument_Labelled) || self.has_alt(up, Alt.Stmt_Return) || self.has_alt(up, Alt.Stmt_Break)
     }
 
     // Whether a value of type `t` copies silently where node `e` stands: its

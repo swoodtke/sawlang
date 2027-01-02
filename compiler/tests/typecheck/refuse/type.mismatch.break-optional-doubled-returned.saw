@@ -1,0 +1,14 @@
+// refuses: type.mismatch at 9:39
+// errors: 1
+// message: the type of the value this loop's `break`s give, and found `Int?`
+// a `break` of an Optional out of a `for` makes an Optional of an Optional, which a function that returns one level is refused, so "ran out" and "found `None`" cannot be mixed up
+
+func maybe(n: Int) -> Int? { if n > 2 { n } else { None } }
+
+func look() -> Int? {
+    for i in 0..9 { if i == 4 { break maybe(i) } }
+}
+
+func main() {
+    print(look() ?? 0)
+}

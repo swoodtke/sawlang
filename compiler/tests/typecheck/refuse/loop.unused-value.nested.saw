@@ -1,0 +1,9 @@
+// refuses: loop.unused-value at 7:54
+// errors: 1
+// message: a `break` leaves the innermost loop alone, so name that loop's value
+// a `break` leaves the innermost loop alone: the outer loop's value is the one that is wanted, and the inner one's is read by nobody
+
+func main() {
+    for i in 0..9 { for j in 0..9 { if i * j == 12 { break i } } }
+    print("done")
+}

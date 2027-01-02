@@ -1,0 +1,1039 @@
+// probe: stated
+// about: a `for` that gives a value: each head form, each shape of `break`, in a `let`, an annotated `let`, an argument, a last expression and a `return`, found and not found (SL-674)
+// speeds: -O0 -O2
+// prints: range 40 ok
+// prints: vector 40 ok
+// prints: owned 40 ok
+// prints: forvar 40 ok
+// prints: lending 40 ok
+// prints: oldfor 40 ok
+// prints: tuple 40 ok
+struct Count: NoCopy { n: Int }
+extension Count: Iterator {
+    type Item = Int
+    func next(&var self) -> Int? { if self.n == 5 { None } else { self.n += 1; self.n - 1 } }
+}
+
+struct Cells: NoCopy { cells: Vector<Int>, at: Int }
+extension Cells: LendingIterator {
+    type Item = Int
+    func next(&var self) borrows -> &var Int? {
+        if self.at == self.cells.len() { return None }
+        self.at += 1
+        lend self.cells[self.at - 1]
+    }
+}
+
+struct Board: NoCopy { cells: Vector<Int> }
+extension Board {
+    func look(&var self, i: Int) borrows -> &var Int? {
+        if i >= self.cells.len() { return None }
+        lend self.cells[i]
+    }
+}
+
+func text(n: Int) -> String { "v{n}" }
+func show(s: String?) -> String { if let t = s { t } else { "none" } }
+func relay(s: String?) -> String? { s }
+func relay_plain(s: String) -> String { s }
+
+func check(name: String, got: String?, want: String, failed: &var Int) {
+    if show(got) != want {
+        failed += 1
+        print("FAIL {name}: {show(got)}, wanted {want}")
+    }
+}
+
+func range_valued_let(target: Int) sync -> String? {
+    let got = for i in 0..5 { if i == target { break text(i) } }
+    got
+}
+
+func range_valued_typed(target: Int) sync -> String? {
+    let got: String? = for i in 0..5 { if i == target { break text(i) } }
+    got
+}
+
+func range_valued_argument(target: Int) sync -> String? {
+    relay(for i in 0..5 { if i == target { break text(i) } })
+}
+
+func range_valued_tail(target: Int) sync -> String? {
+    for i in 0..5 { if i == target { break text(i) } }
+}
+
+func range_valued_return(target: Int) sync -> String? {
+    return for i in 0..5 { if i == target { break text(i) } }
+}
+
+func range_bare_let(target: Int) sync -> String? {
+    let got = for i in 0..5 { if i == target { break text(i) }; if i == 3 { break } }
+    got
+}
+
+func range_bare_typed(target: Int) sync -> String? {
+    let got: String? = for i in 0..5 { if i == target { break text(i) }; if i == 3 { break } }
+    got
+}
+
+func range_bare_argument(target: Int) sync -> String? {
+    relay(for i in 0..5 { if i == target { break text(i) }; if i == 3 { break } })
+}
+
+func range_bare_tail(target: Int) sync -> String? {
+    for i in 0..5 { if i == target { break text(i) }; if i == 3 { break } }
+}
+
+func range_bare_return(target: Int) sync -> String? {
+    return for i in 0..5 { if i == target { break text(i) }; if i == 3 { break } }
+}
+
+func range_nested_let(target: Int) sync -> String? {
+    let got = for i in 0..5 { for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func range_nested_typed(target: Int) sync -> String? {
+    let got: String? = for i in 0..5 { for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func range_nested_argument(target: Int) sync -> String? {
+    relay(for i in 0..5 { for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } })
+}
+
+func range_nested_tail(target: Int) sync -> String? {
+    for i in 0..5 { for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+}
+
+func range_nested_return(target: Int) sync -> String? {
+    return for i in 0..5 { for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+}
+
+func range_inner_let(target: Int) sync -> String? {
+    let got = for i in 0..5 { let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func range_inner_typed(target: Int) sync -> String? {
+    let got: String? = for i in 0..5 { let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func range_inner_argument(target: Int) sync -> String? {
+    relay(for i in 0..5 { let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } })
+}
+
+func range_inner_tail(target: Int) sync -> String? {
+    for i in 0..5 { let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+}
+
+func range_inner_return(target: Int) sync -> String? {
+    return for i in 0..5 { let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+}
+
+func vector_valued_let(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    let got = for i in v { if i == target { break text(i) } }
+    got
+}
+
+func vector_valued_typed(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    let got: String? = for i in v { if i == target { break text(i) } }
+    got
+}
+
+func vector_valued_argument(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    relay(for i in v { if i == target { break text(i) } })
+}
+
+func vector_valued_tail(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    for i in v { if i == target { break text(i) } }
+}
+
+func vector_valued_return(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    return for i in v { if i == target { break text(i) } }
+}
+
+func vector_bare_let(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    let got = for i in v { if i == target { break text(i) }; if i == 3 { break } }
+    got
+}
+
+func vector_bare_typed(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    let got: String? = for i in v { if i == target { break text(i) }; if i == 3 { break } }
+    got
+}
+
+func vector_bare_argument(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    relay(for i in v { if i == target { break text(i) }; if i == 3 { break } })
+}
+
+func vector_bare_tail(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    for i in v { if i == target { break text(i) }; if i == 3 { break } }
+}
+
+func vector_bare_return(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    return for i in v { if i == target { break text(i) }; if i == 3 { break } }
+}
+
+func vector_nested_let(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    let got = for i in v { for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func vector_nested_typed(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    let got: String? = for i in v { for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func vector_nested_argument(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    relay(for i in v { for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } })
+}
+
+func vector_nested_tail(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    for i in v { for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+}
+
+func vector_nested_return(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    return for i in v { for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+}
+
+func vector_inner_let(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    let got = for i in v { let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func vector_inner_typed(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    let got: String? = for i in v { let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func vector_inner_argument(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    relay(for i in v { let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } })
+}
+
+func vector_inner_tail(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    for i in v { let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+}
+
+func vector_inner_return(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    return for i in v { let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+}
+
+func owned_valued_let(target: Int) sync -> String? {
+    let got = for i in Count(n: 0) { if i == target { break text(i) } }
+    got
+}
+
+func owned_valued_typed(target: Int) sync -> String? {
+    let got: String? = for i in Count(n: 0) { if i == target { break text(i) } }
+    got
+}
+
+func owned_valued_argument(target: Int) sync -> String? {
+    relay(for i in Count(n: 0) { if i == target { break text(i) } })
+}
+
+func owned_valued_tail(target: Int) sync -> String? {
+    for i in Count(n: 0) { if i == target { break text(i) } }
+}
+
+func owned_valued_return(target: Int) sync -> String? {
+    return for i in Count(n: 0) { if i == target { break text(i) } }
+}
+
+func owned_bare_let(target: Int) sync -> String? {
+    let got = for i in Count(n: 0) { if i == target { break text(i) }; if i == 3 { break } }
+    got
+}
+
+func owned_bare_typed(target: Int) sync -> String? {
+    let got: String? = for i in Count(n: 0) { if i == target { break text(i) }; if i == 3 { break } }
+    got
+}
+
+func owned_bare_argument(target: Int) sync -> String? {
+    relay(for i in Count(n: 0) { if i == target { break text(i) }; if i == 3 { break } })
+}
+
+func owned_bare_tail(target: Int) sync -> String? {
+    for i in Count(n: 0) { if i == target { break text(i) }; if i == 3 { break } }
+}
+
+func owned_bare_return(target: Int) sync -> String? {
+    return for i in Count(n: 0) { if i == target { break text(i) }; if i == 3 { break } }
+}
+
+func owned_nested_let(target: Int) sync -> String? {
+    let got = for i in Count(n: 0) { for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func owned_nested_typed(target: Int) sync -> String? {
+    let got: String? = for i in Count(n: 0) { for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func owned_nested_argument(target: Int) sync -> String? {
+    relay(for i in Count(n: 0) { for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } })
+}
+
+func owned_nested_tail(target: Int) sync -> String? {
+    for i in Count(n: 0) { for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+}
+
+func owned_nested_return(target: Int) sync -> String? {
+    return for i in Count(n: 0) { for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+}
+
+func owned_inner_let(target: Int) sync -> String? {
+    let got = for i in Count(n: 0) { let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func owned_inner_typed(target: Int) sync -> String? {
+    let got: String? = for i in Count(n: 0) { let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func owned_inner_argument(target: Int) sync -> String? {
+    relay(for i in Count(n: 0) { let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } })
+}
+
+func owned_inner_tail(target: Int) sync -> String? {
+    for i in Count(n: 0) { let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+}
+
+func owned_inner_return(target: Int) sync -> String? {
+    return for i in Count(n: 0) { let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+}
+
+func forvar_valued_let(target: Int) sync -> String? {
+    let got = for var j in Count(n: 0) { let i = j; j += 1; if i == target { break text(i) } }
+    got
+}
+
+func forvar_valued_typed(target: Int) sync -> String? {
+    let got: String? = for var j in Count(n: 0) { let i = j; j += 1; if i == target { break text(i) } }
+    got
+}
+
+func forvar_valued_argument(target: Int) sync -> String? {
+    relay(for var j in Count(n: 0) { let i = j; j += 1; if i == target { break text(i) } })
+}
+
+func forvar_valued_tail(target: Int) sync -> String? {
+    for var j in Count(n: 0) { let i = j; j += 1; if i == target { break text(i) } }
+}
+
+func forvar_valued_return(target: Int) sync -> String? {
+    return for var j in Count(n: 0) { let i = j; j += 1; if i == target { break text(i) } }
+}
+
+func forvar_bare_let(target: Int) sync -> String? {
+    let got = for var j in Count(n: 0) { let i = j; j += 1; if i == target { break text(i) }; if i == 3 { break } }
+    got
+}
+
+func forvar_bare_typed(target: Int) sync -> String? {
+    let got: String? = for var j in Count(n: 0) { let i = j; j += 1; if i == target { break text(i) }; if i == 3 { break } }
+    got
+}
+
+func forvar_bare_argument(target: Int) sync -> String? {
+    relay(for var j in Count(n: 0) { let i = j; j += 1; if i == target { break text(i) }; if i == 3 { break } })
+}
+
+func forvar_bare_tail(target: Int) sync -> String? {
+    for var j in Count(n: 0) { let i = j; j += 1; if i == target { break text(i) }; if i == 3 { break } }
+}
+
+func forvar_bare_return(target: Int) sync -> String? {
+    return for var j in Count(n: 0) { let i = j; j += 1; if i == target { break text(i) }; if i == 3 { break } }
+}
+
+func forvar_nested_let(target: Int) sync -> String? {
+    let got = for var j in Count(n: 0) { let i = j; j += 1; for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func forvar_nested_typed(target: Int) sync -> String? {
+    let got: String? = for var j in Count(n: 0) { let i = j; j += 1; for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func forvar_nested_argument(target: Int) sync -> String? {
+    relay(for var j in Count(n: 0) { let i = j; j += 1; for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } })
+}
+
+func forvar_nested_tail(target: Int) sync -> String? {
+    for var j in Count(n: 0) { let i = j; j += 1; for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+}
+
+func forvar_nested_return(target: Int) sync -> String? {
+    return for var j in Count(n: 0) { let i = j; j += 1; for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+}
+
+func forvar_inner_let(target: Int) sync -> String? {
+    let got = for var j in Count(n: 0) { let i = j; j += 1; let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func forvar_inner_typed(target: Int) sync -> String? {
+    let got: String? = for var j in Count(n: 0) { let i = j; j += 1; let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func forvar_inner_argument(target: Int) sync -> String? {
+    relay(for var j in Count(n: 0) { let i = j; j += 1; let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } })
+}
+
+func forvar_inner_tail(target: Int) sync -> String? {
+    for var j in Count(n: 0) { let i = j; j += 1; let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+}
+
+func forvar_inner_return(target: Int) sync -> String? {
+    return for var j in Count(n: 0) { let i = j; j += 1; let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+}
+
+func lending_valued_let(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    let got = for &var p in it { let i = p; p += 1; if i == target { break text(i) } }
+    got
+}
+
+func lending_valued_typed(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    let got: String? = for &var p in it { let i = p; p += 1; if i == target { break text(i) } }
+    got
+}
+
+func lending_valued_argument(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    relay(for &var p in it { let i = p; p += 1; if i == target { break text(i) } })
+}
+
+func lending_valued_tail(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    for &var p in it { let i = p; p += 1; if i == target { break text(i) } }
+}
+
+func lending_valued_return(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    return for &var p in it { let i = p; p += 1; if i == target { break text(i) } }
+}
+
+func lending_bare_let(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    let got = for &var p in it { let i = p; p += 1; if i == target { break text(i) }; if i == 3 { break } }
+    got
+}
+
+func lending_bare_typed(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    let got: String? = for &var p in it { let i = p; p += 1; if i == target { break text(i) }; if i == 3 { break } }
+    got
+}
+
+func lending_bare_argument(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    relay(for &var p in it { let i = p; p += 1; if i == target { break text(i) }; if i == 3 { break } })
+}
+
+func lending_bare_tail(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    for &var p in it { let i = p; p += 1; if i == target { break text(i) }; if i == 3 { break } }
+}
+
+func lending_bare_return(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    return for &var p in it { let i = p; p += 1; if i == target { break text(i) }; if i == 3 { break } }
+}
+
+func lending_nested_let(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    let got = for &var p in it { let i = p; p += 1; for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func lending_nested_typed(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    let got: String? = for &var p in it { let i = p; p += 1; for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func lending_nested_argument(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    relay(for &var p in it { let i = p; p += 1; for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } })
+}
+
+func lending_nested_tail(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    for &var p in it { let i = p; p += 1; for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+}
+
+func lending_nested_return(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    return for &var p in it { let i = p; p += 1; for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+}
+
+func lending_inner_let(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    let got = for &var p in it { let i = p; p += 1; let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func lending_inner_typed(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    let got: String? = for &var p in it { let i = p; p += 1; let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func lending_inner_argument(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    relay(for &var p in it { let i = p; p += 1; let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } })
+}
+
+func lending_inner_tail(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    for &var p in it { let i = p; p += 1; let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+}
+
+func lending_inner_return(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    return for &var p in it { let i = p; p += 1; let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+}
+
+func oldfor_valued_let(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    let got = for borrow var p in it { let i = p; p += 1; if i == target { break text(i) } }
+    got
+}
+
+func oldfor_valued_typed(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    let got: String? = for borrow var p in it { let i = p; p += 1; if i == target { break text(i) } }
+    got
+}
+
+func oldfor_valued_argument(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    relay(for borrow var p in it { let i = p; p += 1; if i == target { break text(i) } })
+}
+
+func oldfor_valued_tail(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    for borrow var p in it { let i = p; p += 1; if i == target { break text(i) } }
+}
+
+func oldfor_valued_return(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    return for borrow var p in it { let i = p; p += 1; if i == target { break text(i) } }
+}
+
+func oldfor_bare_let(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    let got = for borrow var p in it { let i = p; p += 1; if i == target { break text(i) }; if i == 3 { break } }
+    got
+}
+
+func oldfor_bare_typed(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    let got: String? = for borrow var p in it { let i = p; p += 1; if i == target { break text(i) }; if i == 3 { break } }
+    got
+}
+
+func oldfor_bare_argument(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    relay(for borrow var p in it { let i = p; p += 1; if i == target { break text(i) }; if i == 3 { break } })
+}
+
+func oldfor_bare_tail(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    for borrow var p in it { let i = p; p += 1; if i == target { break text(i) }; if i == 3 { break } }
+}
+
+func oldfor_bare_return(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    return for borrow var p in it { let i = p; p += 1; if i == target { break text(i) }; if i == 3 { break } }
+}
+
+func oldfor_nested_let(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    let got = for borrow var p in it { let i = p; p += 1; for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func oldfor_nested_typed(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    let got: String? = for borrow var p in it { let i = p; p += 1; for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func oldfor_nested_argument(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    relay(for borrow var p in it { let i = p; p += 1; for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } })
+}
+
+func oldfor_nested_tail(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    for borrow var p in it { let i = p; p += 1; for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+}
+
+func oldfor_nested_return(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    return for borrow var p in it { let i = p; p += 1; for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+}
+
+func oldfor_inner_let(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    let got = for borrow var p in it { let i = p; p += 1; let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func oldfor_inner_typed(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    let got: String? = for borrow var p in it { let i = p; p += 1; let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func oldfor_inner_argument(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    relay(for borrow var p in it { let i = p; p += 1; let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } })
+}
+
+func oldfor_inner_tail(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    for borrow var p in it { let i = p; p += 1; let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+}
+
+func oldfor_inner_return(target: Int) sync -> String? {
+    var it = Cells(cells: [0, 1, 2, 3, 4], at: 0)
+    return for borrow var p in it { let i = p; p += 1; let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+}
+
+func tuple_valued_let(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    let got = for (i, _) in v.enumerated() { if i == target { break text(i) } }
+    got
+}
+
+func tuple_valued_typed(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    let got: String? = for (i, _) in v.enumerated() { if i == target { break text(i) } }
+    got
+}
+
+func tuple_valued_argument(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    relay(for (i, _) in v.enumerated() { if i == target { break text(i) } })
+}
+
+func tuple_valued_tail(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    for (i, _) in v.enumerated() { if i == target { break text(i) } }
+}
+
+func tuple_valued_return(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    return for (i, _) in v.enumerated() { if i == target { break text(i) } }
+}
+
+func tuple_bare_let(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    let got = for (i, _) in v.enumerated() { if i == target { break text(i) }; if i == 3 { break } }
+    got
+}
+
+func tuple_bare_typed(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    let got: String? = for (i, _) in v.enumerated() { if i == target { break text(i) }; if i == 3 { break } }
+    got
+}
+
+func tuple_bare_argument(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    relay(for (i, _) in v.enumerated() { if i == target { break text(i) }; if i == 3 { break } })
+}
+
+func tuple_bare_tail(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    for (i, _) in v.enumerated() { if i == target { break text(i) }; if i == 3 { break } }
+}
+
+func tuple_bare_return(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    return for (i, _) in v.enumerated() { if i == target { break text(i) }; if i == 3 { break } }
+}
+
+func tuple_nested_let(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    let got = for (i, _) in v.enumerated() { for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func tuple_nested_typed(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    let got: String? = for (i, _) in v.enumerated() { for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func tuple_nested_argument(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    relay(for (i, _) in v.enumerated() { for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } })
+}
+
+func tuple_nested_tail(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    for (i, _) in v.enumerated() { for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+}
+
+func tuple_nested_return(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    return for (i, _) in v.enumerated() { for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+}
+
+func tuple_inner_let(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    let got = for (i, _) in v.enumerated() { let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func tuple_inner_typed(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    let got: String? = for (i, _) in v.enumerated() { let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func tuple_inner_argument(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    relay(for (i, _) in v.enumerated() { let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } })
+}
+
+func tuple_inner_tail(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    for (i, _) in v.enumerated() { let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+}
+
+func tuple_inner_return(target: Int) sync -> String? {
+    let v: Vector<Int> = [0, 1, 2, 3, 4]
+    return for (i, _) in v.enumerated() { let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+}
+
+func main() {
+    var failed = 0
+    failed = 0
+    check("range_valued_let 2", range_valued_let(2), "v2", &var failed)
+    check("range_valued_let 7", range_valued_let(7), "none", &var failed)
+    check("range_valued_typed 2", range_valued_typed(2), "v2", &var failed)
+    check("range_valued_typed 7", range_valued_typed(7), "none", &var failed)
+    check("range_valued_argument 2", range_valued_argument(2), "v2", &var failed)
+    check("range_valued_argument 7", range_valued_argument(7), "none", &var failed)
+    check("range_valued_tail 2", range_valued_tail(2), "v2", &var failed)
+    check("range_valued_tail 7", range_valued_tail(7), "none", &var failed)
+    check("range_valued_return 2", range_valued_return(2), "v2", &var failed)
+    check("range_valued_return 7", range_valued_return(7), "none", &var failed)
+    check("range_bare_let 2", range_bare_let(2), "v2", &var failed)
+    check("range_bare_let 7", range_bare_let(7), "none", &var failed)
+    check("range_bare_typed 2", range_bare_typed(2), "v2", &var failed)
+    check("range_bare_typed 7", range_bare_typed(7), "none", &var failed)
+    check("range_bare_argument 2", range_bare_argument(2), "v2", &var failed)
+    check("range_bare_argument 7", range_bare_argument(7), "none", &var failed)
+    check("range_bare_tail 2", range_bare_tail(2), "v2", &var failed)
+    check("range_bare_tail 7", range_bare_tail(7), "none", &var failed)
+    check("range_bare_return 2", range_bare_return(2), "v2", &var failed)
+    check("range_bare_return 7", range_bare_return(7), "none", &var failed)
+    check("range_nested_let 2", range_nested_let(2), "v2", &var failed)
+    check("range_nested_let 7", range_nested_let(7), "none", &var failed)
+    check("range_nested_typed 2", range_nested_typed(2), "v2", &var failed)
+    check("range_nested_typed 7", range_nested_typed(7), "none", &var failed)
+    check("range_nested_argument 2", range_nested_argument(2), "v2", &var failed)
+    check("range_nested_argument 7", range_nested_argument(7), "none", &var failed)
+    check("range_nested_tail 2", range_nested_tail(2), "v2", &var failed)
+    check("range_nested_tail 7", range_nested_tail(7), "none", &var failed)
+    check("range_nested_return 2", range_nested_return(2), "v2", &var failed)
+    check("range_nested_return 7", range_nested_return(7), "none", &var failed)
+    check("range_inner_let 2", range_inner_let(2), "v2", &var failed)
+    check("range_inner_let 7", range_inner_let(7), "none", &var failed)
+    check("range_inner_typed 2", range_inner_typed(2), "v2", &var failed)
+    check("range_inner_typed 7", range_inner_typed(7), "none", &var failed)
+    check("range_inner_argument 2", range_inner_argument(2), "v2", &var failed)
+    check("range_inner_argument 7", range_inner_argument(7), "none", &var failed)
+    check("range_inner_tail 2", range_inner_tail(2), "v2", &var failed)
+    check("range_inner_tail 7", range_inner_tail(7), "none", &var failed)
+    check("range_inner_return 2", range_inner_return(2), "v2", &var failed)
+    check("range_inner_return 7", range_inner_return(7), "none", &var failed)
+    if failed == 0 { print("range 40 ok") } else { print("range {failed} failed") }
+    failed = 0
+    check("vector_valued_let 2", vector_valued_let(2), "v2", &var failed)
+    check("vector_valued_let 7", vector_valued_let(7), "none", &var failed)
+    check("vector_valued_typed 2", vector_valued_typed(2), "v2", &var failed)
+    check("vector_valued_typed 7", vector_valued_typed(7), "none", &var failed)
+    check("vector_valued_argument 2", vector_valued_argument(2), "v2", &var failed)
+    check("vector_valued_argument 7", vector_valued_argument(7), "none", &var failed)
+    check("vector_valued_tail 2", vector_valued_tail(2), "v2", &var failed)
+    check("vector_valued_tail 7", vector_valued_tail(7), "none", &var failed)
+    check("vector_valued_return 2", vector_valued_return(2), "v2", &var failed)
+    check("vector_valued_return 7", vector_valued_return(7), "none", &var failed)
+    check("vector_bare_let 2", vector_bare_let(2), "v2", &var failed)
+    check("vector_bare_let 7", vector_bare_let(7), "none", &var failed)
+    check("vector_bare_typed 2", vector_bare_typed(2), "v2", &var failed)
+    check("vector_bare_typed 7", vector_bare_typed(7), "none", &var failed)
+    check("vector_bare_argument 2", vector_bare_argument(2), "v2", &var failed)
+    check("vector_bare_argument 7", vector_bare_argument(7), "none", &var failed)
+    check("vector_bare_tail 2", vector_bare_tail(2), "v2", &var failed)
+    check("vector_bare_tail 7", vector_bare_tail(7), "none", &var failed)
+    check("vector_bare_return 2", vector_bare_return(2), "v2", &var failed)
+    check("vector_bare_return 7", vector_bare_return(7), "none", &var failed)
+    check("vector_nested_let 2", vector_nested_let(2), "v2", &var failed)
+    check("vector_nested_let 7", vector_nested_let(7), "none", &var failed)
+    check("vector_nested_typed 2", vector_nested_typed(2), "v2", &var failed)
+    check("vector_nested_typed 7", vector_nested_typed(7), "none", &var failed)
+    check("vector_nested_argument 2", vector_nested_argument(2), "v2", &var failed)
+    check("vector_nested_argument 7", vector_nested_argument(7), "none", &var failed)
+    check("vector_nested_tail 2", vector_nested_tail(2), "v2", &var failed)
+    check("vector_nested_tail 7", vector_nested_tail(7), "none", &var failed)
+    check("vector_nested_return 2", vector_nested_return(2), "v2", &var failed)
+    check("vector_nested_return 7", vector_nested_return(7), "none", &var failed)
+    check("vector_inner_let 2", vector_inner_let(2), "v2", &var failed)
+    check("vector_inner_let 7", vector_inner_let(7), "none", &var failed)
+    check("vector_inner_typed 2", vector_inner_typed(2), "v2", &var failed)
+    check("vector_inner_typed 7", vector_inner_typed(7), "none", &var failed)
+    check("vector_inner_argument 2", vector_inner_argument(2), "v2", &var failed)
+    check("vector_inner_argument 7", vector_inner_argument(7), "none", &var failed)
+    check("vector_inner_tail 2", vector_inner_tail(2), "v2", &var failed)
+    check("vector_inner_tail 7", vector_inner_tail(7), "none", &var failed)
+    check("vector_inner_return 2", vector_inner_return(2), "v2", &var failed)
+    check("vector_inner_return 7", vector_inner_return(7), "none", &var failed)
+    if failed == 0 { print("vector 40 ok") } else { print("vector {failed} failed") }
+    failed = 0
+    check("owned_valued_let 2", owned_valued_let(2), "v2", &var failed)
+    check("owned_valued_let 7", owned_valued_let(7), "none", &var failed)
+    check("owned_valued_typed 2", owned_valued_typed(2), "v2", &var failed)
+    check("owned_valued_typed 7", owned_valued_typed(7), "none", &var failed)
+    check("owned_valued_argument 2", owned_valued_argument(2), "v2", &var failed)
+    check("owned_valued_argument 7", owned_valued_argument(7), "none", &var failed)
+    check("owned_valued_tail 2", owned_valued_tail(2), "v2", &var failed)
+    check("owned_valued_tail 7", owned_valued_tail(7), "none", &var failed)
+    check("owned_valued_return 2", owned_valued_return(2), "v2", &var failed)
+    check("owned_valued_return 7", owned_valued_return(7), "none", &var failed)
+    check("owned_bare_let 2", owned_bare_let(2), "v2", &var failed)
+    check("owned_bare_let 7", owned_bare_let(7), "none", &var failed)
+    check("owned_bare_typed 2", owned_bare_typed(2), "v2", &var failed)
+    check("owned_bare_typed 7", owned_bare_typed(7), "none", &var failed)
+    check("owned_bare_argument 2", owned_bare_argument(2), "v2", &var failed)
+    check("owned_bare_argument 7", owned_bare_argument(7), "none", &var failed)
+    check("owned_bare_tail 2", owned_bare_tail(2), "v2", &var failed)
+    check("owned_bare_tail 7", owned_bare_tail(7), "none", &var failed)
+    check("owned_bare_return 2", owned_bare_return(2), "v2", &var failed)
+    check("owned_bare_return 7", owned_bare_return(7), "none", &var failed)
+    check("owned_nested_let 2", owned_nested_let(2), "v2", &var failed)
+    check("owned_nested_let 7", owned_nested_let(7), "none", &var failed)
+    check("owned_nested_typed 2", owned_nested_typed(2), "v2", &var failed)
+    check("owned_nested_typed 7", owned_nested_typed(7), "none", &var failed)
+    check("owned_nested_argument 2", owned_nested_argument(2), "v2", &var failed)
+    check("owned_nested_argument 7", owned_nested_argument(7), "none", &var failed)
+    check("owned_nested_tail 2", owned_nested_tail(2), "v2", &var failed)
+    check("owned_nested_tail 7", owned_nested_tail(7), "none", &var failed)
+    check("owned_nested_return 2", owned_nested_return(2), "v2", &var failed)
+    check("owned_nested_return 7", owned_nested_return(7), "none", &var failed)
+    check("owned_inner_let 2", owned_inner_let(2), "v2", &var failed)
+    check("owned_inner_let 7", owned_inner_let(7), "none", &var failed)
+    check("owned_inner_typed 2", owned_inner_typed(2), "v2", &var failed)
+    check("owned_inner_typed 7", owned_inner_typed(7), "none", &var failed)
+    check("owned_inner_argument 2", owned_inner_argument(2), "v2", &var failed)
+    check("owned_inner_argument 7", owned_inner_argument(7), "none", &var failed)
+    check("owned_inner_tail 2", owned_inner_tail(2), "v2", &var failed)
+    check("owned_inner_tail 7", owned_inner_tail(7), "none", &var failed)
+    check("owned_inner_return 2", owned_inner_return(2), "v2", &var failed)
+    check("owned_inner_return 7", owned_inner_return(7), "none", &var failed)
+    if failed == 0 { print("owned 40 ok") } else { print("owned {failed} failed") }
+    failed = 0
+    check("forvar_valued_let 2", forvar_valued_let(2), "v2", &var failed)
+    check("forvar_valued_let 7", forvar_valued_let(7), "none", &var failed)
+    check("forvar_valued_typed 2", forvar_valued_typed(2), "v2", &var failed)
+    check("forvar_valued_typed 7", forvar_valued_typed(7), "none", &var failed)
+    check("forvar_valued_argument 2", forvar_valued_argument(2), "v2", &var failed)
+    check("forvar_valued_argument 7", forvar_valued_argument(7), "none", &var failed)
+    check("forvar_valued_tail 2", forvar_valued_tail(2), "v2", &var failed)
+    check("forvar_valued_tail 7", forvar_valued_tail(7), "none", &var failed)
+    check("forvar_valued_return 2", forvar_valued_return(2), "v2", &var failed)
+    check("forvar_valued_return 7", forvar_valued_return(7), "none", &var failed)
+    check("forvar_bare_let 2", forvar_bare_let(2), "v2", &var failed)
+    check("forvar_bare_let 7", forvar_bare_let(7), "none", &var failed)
+    check("forvar_bare_typed 2", forvar_bare_typed(2), "v2", &var failed)
+    check("forvar_bare_typed 7", forvar_bare_typed(7), "none", &var failed)
+    check("forvar_bare_argument 2", forvar_bare_argument(2), "v2", &var failed)
+    check("forvar_bare_argument 7", forvar_bare_argument(7), "none", &var failed)
+    check("forvar_bare_tail 2", forvar_bare_tail(2), "v2", &var failed)
+    check("forvar_bare_tail 7", forvar_bare_tail(7), "none", &var failed)
+    check("forvar_bare_return 2", forvar_bare_return(2), "v2", &var failed)
+    check("forvar_bare_return 7", forvar_bare_return(7), "none", &var failed)
+    check("forvar_nested_let 2", forvar_nested_let(2), "v2", &var failed)
+    check("forvar_nested_let 7", forvar_nested_let(7), "none", &var failed)
+    check("forvar_nested_typed 2", forvar_nested_typed(2), "v2", &var failed)
+    check("forvar_nested_typed 7", forvar_nested_typed(7), "none", &var failed)
+    check("forvar_nested_argument 2", forvar_nested_argument(2), "v2", &var failed)
+    check("forvar_nested_argument 7", forvar_nested_argument(7), "none", &var failed)
+    check("forvar_nested_tail 2", forvar_nested_tail(2), "v2", &var failed)
+    check("forvar_nested_tail 7", forvar_nested_tail(7), "none", &var failed)
+    check("forvar_nested_return 2", forvar_nested_return(2), "v2", &var failed)
+    check("forvar_nested_return 7", forvar_nested_return(7), "none", &var failed)
+    check("forvar_inner_let 2", forvar_inner_let(2), "v2", &var failed)
+    check("forvar_inner_let 7", forvar_inner_let(7), "none", &var failed)
+    check("forvar_inner_typed 2", forvar_inner_typed(2), "v2", &var failed)
+    check("forvar_inner_typed 7", forvar_inner_typed(7), "none", &var failed)
+    check("forvar_inner_argument 2", forvar_inner_argument(2), "v2", &var failed)
+    check("forvar_inner_argument 7", forvar_inner_argument(7), "none", &var failed)
+    check("forvar_inner_tail 2", forvar_inner_tail(2), "v2", &var failed)
+    check("forvar_inner_tail 7", forvar_inner_tail(7), "none", &var failed)
+    check("forvar_inner_return 2", forvar_inner_return(2), "v2", &var failed)
+    check("forvar_inner_return 7", forvar_inner_return(7), "none", &var failed)
+    if failed == 0 { print("forvar 40 ok") } else { print("forvar {failed} failed") }
+    failed = 0
+    check("lending_valued_let 2", lending_valued_let(2), "v2", &var failed)
+    check("lending_valued_let 7", lending_valued_let(7), "none", &var failed)
+    check("lending_valued_typed 2", lending_valued_typed(2), "v2", &var failed)
+    check("lending_valued_typed 7", lending_valued_typed(7), "none", &var failed)
+    check("lending_valued_argument 2", lending_valued_argument(2), "v2", &var failed)
+    check("lending_valued_argument 7", lending_valued_argument(7), "none", &var failed)
+    check("lending_valued_tail 2", lending_valued_tail(2), "v2", &var failed)
+    check("lending_valued_tail 7", lending_valued_tail(7), "none", &var failed)
+    check("lending_valued_return 2", lending_valued_return(2), "v2", &var failed)
+    check("lending_valued_return 7", lending_valued_return(7), "none", &var failed)
+    check("lending_bare_let 2", lending_bare_let(2), "v2", &var failed)
+    check("lending_bare_let 7", lending_bare_let(7), "none", &var failed)
+    check("lending_bare_typed 2", lending_bare_typed(2), "v2", &var failed)
+    check("lending_bare_typed 7", lending_bare_typed(7), "none", &var failed)
+    check("lending_bare_argument 2", lending_bare_argument(2), "v2", &var failed)
+    check("lending_bare_argument 7", lending_bare_argument(7), "none", &var failed)
+    check("lending_bare_tail 2", lending_bare_tail(2), "v2", &var failed)
+    check("lending_bare_tail 7", lending_bare_tail(7), "none", &var failed)
+    check("lending_bare_return 2", lending_bare_return(2), "v2", &var failed)
+    check("lending_bare_return 7", lending_bare_return(7), "none", &var failed)
+    check("lending_nested_let 2", lending_nested_let(2), "v2", &var failed)
+    check("lending_nested_let 7", lending_nested_let(7), "none", &var failed)
+    check("lending_nested_typed 2", lending_nested_typed(2), "v2", &var failed)
+    check("lending_nested_typed 7", lending_nested_typed(7), "none", &var failed)
+    check("lending_nested_argument 2", lending_nested_argument(2), "v2", &var failed)
+    check("lending_nested_argument 7", lending_nested_argument(7), "none", &var failed)
+    check("lending_nested_tail 2", lending_nested_tail(2), "v2", &var failed)
+    check("lending_nested_tail 7", lending_nested_tail(7), "none", &var failed)
+    check("lending_nested_return 2", lending_nested_return(2), "v2", &var failed)
+    check("lending_nested_return 7", lending_nested_return(7), "none", &var failed)
+    check("lending_inner_let 2", lending_inner_let(2), "v2", &var failed)
+    check("lending_inner_let 7", lending_inner_let(7), "none", &var failed)
+    check("lending_inner_typed 2", lending_inner_typed(2), "v2", &var failed)
+    check("lending_inner_typed 7", lending_inner_typed(7), "none", &var failed)
+    check("lending_inner_argument 2", lending_inner_argument(2), "v2", &var failed)
+    check("lending_inner_argument 7", lending_inner_argument(7), "none", &var failed)
+    check("lending_inner_tail 2", lending_inner_tail(2), "v2", &var failed)
+    check("lending_inner_tail 7", lending_inner_tail(7), "none", &var failed)
+    check("lending_inner_return 2", lending_inner_return(2), "v2", &var failed)
+    check("lending_inner_return 7", lending_inner_return(7), "none", &var failed)
+    if failed == 0 { print("lending 40 ok") } else { print("lending {failed} failed") }
+    failed = 0
+    check("oldfor_valued_let 2", oldfor_valued_let(2), "v2", &var failed)
+    check("oldfor_valued_let 7", oldfor_valued_let(7), "none", &var failed)
+    check("oldfor_valued_typed 2", oldfor_valued_typed(2), "v2", &var failed)
+    check("oldfor_valued_typed 7", oldfor_valued_typed(7), "none", &var failed)
+    check("oldfor_valued_argument 2", oldfor_valued_argument(2), "v2", &var failed)
+    check("oldfor_valued_argument 7", oldfor_valued_argument(7), "none", &var failed)
+    check("oldfor_valued_tail 2", oldfor_valued_tail(2), "v2", &var failed)
+    check("oldfor_valued_tail 7", oldfor_valued_tail(7), "none", &var failed)
+    check("oldfor_valued_return 2", oldfor_valued_return(2), "v2", &var failed)
+    check("oldfor_valued_return 7", oldfor_valued_return(7), "none", &var failed)
+    check("oldfor_bare_let 2", oldfor_bare_let(2), "v2", &var failed)
+    check("oldfor_bare_let 7", oldfor_bare_let(7), "none", &var failed)
+    check("oldfor_bare_typed 2", oldfor_bare_typed(2), "v2", &var failed)
+    check("oldfor_bare_typed 7", oldfor_bare_typed(7), "none", &var failed)
+    check("oldfor_bare_argument 2", oldfor_bare_argument(2), "v2", &var failed)
+    check("oldfor_bare_argument 7", oldfor_bare_argument(7), "none", &var failed)
+    check("oldfor_bare_tail 2", oldfor_bare_tail(2), "v2", &var failed)
+    check("oldfor_bare_tail 7", oldfor_bare_tail(7), "none", &var failed)
+    check("oldfor_bare_return 2", oldfor_bare_return(2), "v2", &var failed)
+    check("oldfor_bare_return 7", oldfor_bare_return(7), "none", &var failed)
+    check("oldfor_nested_let 2", oldfor_nested_let(2), "v2", &var failed)
+    check("oldfor_nested_let 7", oldfor_nested_let(7), "none", &var failed)
+    check("oldfor_nested_typed 2", oldfor_nested_typed(2), "v2", &var failed)
+    check("oldfor_nested_typed 7", oldfor_nested_typed(7), "none", &var failed)
+    check("oldfor_nested_argument 2", oldfor_nested_argument(2), "v2", &var failed)
+    check("oldfor_nested_argument 7", oldfor_nested_argument(7), "none", &var failed)
+    check("oldfor_nested_tail 2", oldfor_nested_tail(2), "v2", &var failed)
+    check("oldfor_nested_tail 7", oldfor_nested_tail(7), "none", &var failed)
+    check("oldfor_nested_return 2", oldfor_nested_return(2), "v2", &var failed)
+    check("oldfor_nested_return 7", oldfor_nested_return(7), "none", &var failed)
+    check("oldfor_inner_let 2", oldfor_inner_let(2), "v2", &var failed)
+    check("oldfor_inner_let 7", oldfor_inner_let(7), "none", &var failed)
+    check("oldfor_inner_typed 2", oldfor_inner_typed(2), "v2", &var failed)
+    check("oldfor_inner_typed 7", oldfor_inner_typed(7), "none", &var failed)
+    check("oldfor_inner_argument 2", oldfor_inner_argument(2), "v2", &var failed)
+    check("oldfor_inner_argument 7", oldfor_inner_argument(7), "none", &var failed)
+    check("oldfor_inner_tail 2", oldfor_inner_tail(2), "v2", &var failed)
+    check("oldfor_inner_tail 7", oldfor_inner_tail(7), "none", &var failed)
+    check("oldfor_inner_return 2", oldfor_inner_return(2), "v2", &var failed)
+    check("oldfor_inner_return 7", oldfor_inner_return(7), "none", &var failed)
+    if failed == 0 { print("oldfor 40 ok") } else { print("oldfor {failed} failed") }
+    failed = 0
+    check("tuple_valued_let 2", tuple_valued_let(2), "v2", &var failed)
+    check("tuple_valued_let 7", tuple_valued_let(7), "none", &var failed)
+    check("tuple_valued_typed 2", tuple_valued_typed(2), "v2", &var failed)
+    check("tuple_valued_typed 7", tuple_valued_typed(7), "none", &var failed)
+    check("tuple_valued_argument 2", tuple_valued_argument(2), "v2", &var failed)
+    check("tuple_valued_argument 7", tuple_valued_argument(7), "none", &var failed)
+    check("tuple_valued_tail 2", tuple_valued_tail(2), "v2", &var failed)
+    check("tuple_valued_tail 7", tuple_valued_tail(7), "none", &var failed)
+    check("tuple_valued_return 2", tuple_valued_return(2), "v2", &var failed)
+    check("tuple_valued_return 7", tuple_valued_return(7), "none", &var failed)
+    check("tuple_bare_let 2", tuple_bare_let(2), "v2", &var failed)
+    check("tuple_bare_let 7", tuple_bare_let(7), "none", &var failed)
+    check("tuple_bare_typed 2", tuple_bare_typed(2), "v2", &var failed)
+    check("tuple_bare_typed 7", tuple_bare_typed(7), "none", &var failed)
+    check("tuple_bare_argument 2", tuple_bare_argument(2), "v2", &var failed)
+    check("tuple_bare_argument 7", tuple_bare_argument(7), "none", &var failed)
+    check("tuple_bare_tail 2", tuple_bare_tail(2), "v2", &var failed)
+    check("tuple_bare_tail 7", tuple_bare_tail(7), "none", &var failed)
+    check("tuple_bare_return 2", tuple_bare_return(2), "v2", &var failed)
+    check("tuple_bare_return 7", tuple_bare_return(7), "none", &var failed)
+    check("tuple_nested_let 2", tuple_nested_let(2), "v2", &var failed)
+    check("tuple_nested_let 7", tuple_nested_let(7), "none", &var failed)
+    check("tuple_nested_typed 2", tuple_nested_typed(2), "v2", &var failed)
+    check("tuple_nested_typed 7", tuple_nested_typed(7), "none", &var failed)
+    check("tuple_nested_argument 2", tuple_nested_argument(2), "v2", &var failed)
+    check("tuple_nested_argument 7", tuple_nested_argument(7), "none", &var failed)
+    check("tuple_nested_tail 2", tuple_nested_tail(2), "v2", &var failed)
+    check("tuple_nested_tail 7", tuple_nested_tail(7), "none", &var failed)
+    check("tuple_nested_return 2", tuple_nested_return(2), "v2", &var failed)
+    check("tuple_nested_return 7", tuple_nested_return(7), "none", &var failed)
+    check("tuple_inner_let 2", tuple_inner_let(2), "v2", &var failed)
+    check("tuple_inner_let 7", tuple_inner_let(7), "none", &var failed)
+    check("tuple_inner_typed 2", tuple_inner_typed(2), "v2", &var failed)
+    check("tuple_inner_typed 7", tuple_inner_typed(7), "none", &var failed)
+    check("tuple_inner_argument 2", tuple_inner_argument(2), "v2", &var failed)
+    check("tuple_inner_argument 7", tuple_inner_argument(7), "none", &var failed)
+    check("tuple_inner_tail 2", tuple_inner_tail(2), "v2", &var failed)
+    check("tuple_inner_tail 7", tuple_inner_tail(7), "none", &var failed)
+    check("tuple_inner_return 2", tuple_inner_return(2), "v2", &var failed)
+    check("tuple_inner_return 7", tuple_inner_return(7), "none", &var failed)
+    if failed == 0 { print("tuple 40 ok") } else { print("tuple {failed} failed") }
+}

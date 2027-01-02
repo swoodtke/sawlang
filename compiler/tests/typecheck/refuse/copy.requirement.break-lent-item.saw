@@ -1,0 +1,15 @@
+// refuses: copy.requirement at 14:11
+// errors: 1
+// message: its body copies one
+// a generic `for` gives a lent item, which `break x` copies, so the call at a NoCopy type is refused
+
+struct Res: NoCopy { w: Int }
+
+func pick<T>(v: &Vector<T>) -> T? {
+    for x in v { break x }
+}
+
+func main() {
+    let v: Vector<Res> = [Res(w: 1)]
+    print(pick(&v)!.w)
+}

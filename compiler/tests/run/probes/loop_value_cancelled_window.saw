@@ -1,0 +1,47 @@
+// probe: stated
+// about: a task whose loop value is held while the exits of its `break` wait is cancelled there, and the value ends once (SL-674)
+// speeds: -O0 -O2
+// leaks: none
+// prints: window
+// prints: closing
+// prints: closed
+// prints: cut
+// prints: drop value
+import std.task.*
+import std.channel.{Channel}
+
+struct Res: NoCopy { name: String }
+extension Res { func deinit(&var self) { print("drop {self.name}") } }
+
+struct Gate: NoCopy { n: Int, ready: Channel<Int> }
+extension Gate {
+    func open(&var self) borrows -> &var Int {
+        lend self.n
+        print("closing")
+        try! self.ready.send(1)
+        sleep(Duration.ms(60_000))
+        print("closed")
+    }
+}
+
+func work(ready: Channel<Int>) -> Res {
+    var gate = Gate(n: 1, ready: ready)
+    while {
+        borrow var n = gate.open() {
+            print("window")
+            n += 1
+            break Res(name: "val{"ue"}")
+        }
+    }
+}
+
+func main() {
+    let ready = try! Channel<Int>()
+    let group = TaskGroup()
+    let h = group.spawn(work(ready))
+    let _ = try! ready.receive()
+    h.cancel()
+    let r = h.join()
+    print("cut")
+    let _ = r.name.len()
+}

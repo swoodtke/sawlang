@@ -1,0 +1,106 @@
+// probe: stated
+// about: a loop that gives a value and waits: in its condition, its body and the value itself, driven to its end; the issue's probe prints 4, -1, 7, 0, 30 and 4 steps (SL-674)
+// speeds: -O0 -O2
+// leaks: none
+// prints: 4
+// prints: -1
+// prints: 7
+// prints: 0
+// prints: 30
+// prints: 4
+// prints: drop held
+// prints: got answer-3
+// prints: drop answer-3
+// prints: drop held
+// prints: none
+// prints: 11
+import std.task.*
+
+func gate(n: Int) -> Int {
+    yield_now()
+    n
+}
+
+func first_square_over(limit: Int) -> Int {
+    var i = 0
+    let found = while i < 10 {
+        i += 1
+        yield_now()
+        if i * i > limit {
+            break i
+        }
+    }
+    found ?? -1
+}
+
+func gated(stop: Int) -> Int {
+    var i = 0
+    let out = while gate(i) < 3 {
+        i += 1
+        if i > stop {
+            break 7
+        }
+    }
+    out ?? 0
+}
+
+func summed(rounds: Int) -> Int {
+    var i = 0
+    var total = 0
+    let result = while {
+        total += gate(i * 3)
+        if i == rounds {
+            break total
+        }
+        i += 1
+    }
+    result
+}
+
+// The value itself waits, and a deinit on the way out runs after the value is
+// held.
+struct Res: NoCopy { name: String }
+extension Res { func deinit(&var self) { print("drop {self.name}") } }
+
+func slow(n: Int) -> Res { yield_now(); Res(name: "answer-{n}") }
+
+func look(at: Int) -> Res? {
+    for i in 0..5 {
+        if i == at {
+            let held = Res(name: "he{"ld"}")
+            let _ = held.name.len()
+            yield_now()
+            if at == 4 { break }
+            break slow(i)
+        }
+        yield_now()
+    }
+}
+
+func nested(v: Vector<Int>) -> Int {
+    let all = for x in v {
+        let inner = while { yield_now(); break x + 1 }
+        if inner > 10 { break inner }
+    }
+    all ?? 0
+}
+
+func driven() {
+    print(__saw_drive(first_square_over(10)))
+    print(__saw_drive(first_square_over(1000)))
+    print(__saw_drive(gated(2)))
+    print(__saw_drive(gated(5)))
+    print(__saw_drive(summed(4)))
+    print(__saw_drive_steps(first_square_over(10)))
+}
+
+func main() {
+    driven()
+    let g = TaskGroup()
+    let a = g.spawn(look(3))
+    if let r = a.join() { print("got {r.name}") }
+    let b = g.spawn(look(4))
+    if b.join().is_none() { print("none") }
+    let c = g.spawn(nested([1, 10, 20]))
+    print(c.join())
+}

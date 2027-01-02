@@ -1,0 +1,16 @@
+// refuses: copy.requirement at 14:18
+// errors: 1
+// message: its body binds `x` twice on one path
+// a generic body reads `x` by `break x` and again after the loop, so it asks its callers for Copy (design 219)
+
+struct Res: NoCopy { w: Int }
+
+func pair<T>(x: T) -> (T, T) {
+    let a = while { break x }
+    (a, x)
+}
+
+func main() {
+    let (a, b) = pair(Res(w: 1))
+    print(a.w + b.w)
+}

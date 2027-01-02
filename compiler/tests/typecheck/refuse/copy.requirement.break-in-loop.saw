@@ -1,0 +1,20 @@
+// refuses: copy.requirement at 19:11
+// errors: 1
+// message: its body binds `x` twice on one path
+// a generic body reads `x` on each pass of a loop, and `break x` is the last of those reads, so the requirement is the loop's (design 219)
+
+struct Res: NoCopy { w: Int }
+
+func store<T>(x: T, into: &var Vector<T>) -> T {
+    var n = 0
+    while {
+        n += 1
+        if n == 3 { break x }
+        try! into.push(x)
+    }
+}
+
+func main() {
+    var v = Vector<Res>()
+    print(store(Res(w: 1), &var v).w)
+}

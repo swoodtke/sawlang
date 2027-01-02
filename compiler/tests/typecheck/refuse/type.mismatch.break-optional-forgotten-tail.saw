@@ -1,0 +1,12 @@
+// refuses: type.mismatch at 7:5
+// errors: 1
+// message: this `for` can end with no `break`, and its value is then `None`
+// the same as a function's last expression
+
+func f() -> Int {
+    for i in 0..9 { if i == 4 { break i } }
+}
+
+func main() {
+    print(f())
+}

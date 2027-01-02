@@ -1,0 +1,956 @@
+// probe: stated
+// about: a `while` that gives a value: each head form, each shape of `break`, in a `let`, an annotated `let`, an argument, a last expression and a `return`, found and not found (SL-674)
+// speeds: -O0 -O2
+// prints: infinite 15 ok
+// prints: cond 40 ok
+// prints: whilelet 40 ok
+// prints: whilevar 40 ok
+// prints: chain 40 ok
+// prints: oldwhile 40 ok
+struct Count: NoCopy { n: Int }
+extension Count: Iterator {
+    type Item = Int
+    func next(&var self) -> Int? { if self.n == 5 { None } else { self.n += 1; self.n - 1 } }
+}
+
+struct Cells: NoCopy { cells: Vector<Int>, at: Int }
+extension Cells: LendingIterator {
+    type Item = Int
+    func next(&var self) borrows -> &var Int? {
+        if self.at == self.cells.len() { return None }
+        self.at += 1
+        lend self.cells[self.at - 1]
+    }
+}
+
+struct Board: NoCopy { cells: Vector<Int> }
+extension Board {
+    func look(&var self, i: Int) borrows -> &var Int? {
+        if i >= self.cells.len() { return None }
+        lend self.cells[i]
+    }
+}
+
+func text(n: Int) -> String { "v{n}" }
+func show(s: String?) -> String { if let t = s { t } else { "none" } }
+func relay(s: String?) -> String? { s }
+func relay_plain(s: String) -> String { s }
+
+func check(name: String, got: String?, want: String, failed: &var Int) {
+    if show(got) != want {
+        failed += 1
+        print("FAIL {name}: {show(got)}, wanted {want}")
+    }
+}
+
+func infinite_valued_let(target: Int) sync -> String {
+    var c = -1
+    let got = while { c += 1; let i = c; if i == target { break text(i) } }
+    got
+}
+
+func infinite_valued_typed(target: Int) sync -> String {
+    var c = -1
+    let got: String = while { c += 1; let i = c; if i == target { break text(i) } }
+    got
+}
+
+func infinite_valued_argument(target: Int) sync -> String {
+    var c = -1
+    relay_plain(while { c += 1; let i = c; if i == target { break text(i) } })
+}
+
+func infinite_valued_tail(target: Int) sync -> String {
+    var c = -1
+    while { c += 1; let i = c; if i == target { break text(i) } }
+}
+
+func infinite_valued_return(target: Int) sync -> String {
+    var c = -1
+    return while { c += 1; let i = c; if i == target { break text(i) } }
+}
+
+func infinite_nested_let(target: Int) sync -> String {
+    var c = -1
+    let got = while { c += 1; let i = c; for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func infinite_nested_typed(target: Int) sync -> String {
+    var c = -1
+    let got: String = while { c += 1; let i = c; for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func infinite_nested_argument(target: Int) sync -> String {
+    var c = -1
+    relay_plain(while { c += 1; let i = c; for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } })
+}
+
+func infinite_nested_tail(target: Int) sync -> String {
+    var c = -1
+    while { c += 1; let i = c; for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+}
+
+func infinite_nested_return(target: Int) sync -> String {
+    var c = -1
+    return while { c += 1; let i = c; for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+}
+
+func infinite_inner_let(target: Int) sync -> String {
+    var c = -1
+    let got = while { c += 1; let i = c; let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func infinite_inner_typed(target: Int) sync -> String {
+    var c = -1
+    let got: String = while { c += 1; let i = c; let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func infinite_inner_argument(target: Int) sync -> String {
+    var c = -1
+    relay_plain(while { c += 1; let i = c; let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } })
+}
+
+func infinite_inner_tail(target: Int) sync -> String {
+    var c = -1
+    while { c += 1; let i = c; let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+}
+
+func infinite_inner_return(target: Int) sync -> String {
+    var c = -1
+    return while { c += 1; let i = c; let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+}
+
+func cond_valued_let(target: Int) sync -> String? {
+    var c = -1
+    let got = while c < 4 { c += 1; let i = c; if i == target { break text(i) } }
+    got
+}
+
+func cond_valued_typed(target: Int) sync -> String? {
+    var c = -1
+    let got: String? = while c < 4 { c += 1; let i = c; if i == target { break text(i) } }
+    got
+}
+
+func cond_valued_argument(target: Int) sync -> String? {
+    var c = -1
+    relay(while c < 4 { c += 1; let i = c; if i == target { break text(i) } })
+}
+
+func cond_valued_tail(target: Int) sync -> String? {
+    var c = -1
+    while c < 4 { c += 1; let i = c; if i == target { break text(i) } }
+}
+
+func cond_valued_return(target: Int) sync -> String? {
+    var c = -1
+    return while c < 4 { c += 1; let i = c; if i == target { break text(i) } }
+}
+
+func cond_bare_let(target: Int) sync -> String? {
+    var c = -1
+    let got = while c < 4 { c += 1; let i = c; if i == target { break text(i) }; if i == 3 { break } }
+    got
+}
+
+func cond_bare_typed(target: Int) sync -> String? {
+    var c = -1
+    let got: String? = while c < 4 { c += 1; let i = c; if i == target { break text(i) }; if i == 3 { break } }
+    got
+}
+
+func cond_bare_argument(target: Int) sync -> String? {
+    var c = -1
+    relay(while c < 4 { c += 1; let i = c; if i == target { break text(i) }; if i == 3 { break } })
+}
+
+func cond_bare_tail(target: Int) sync -> String? {
+    var c = -1
+    while c < 4 { c += 1; let i = c; if i == target { break text(i) }; if i == 3 { break } }
+}
+
+func cond_bare_return(target: Int) sync -> String? {
+    var c = -1
+    return while c < 4 { c += 1; let i = c; if i == target { break text(i) }; if i == 3 { break } }
+}
+
+func cond_nested_let(target: Int) sync -> String? {
+    var c = -1
+    let got = while c < 4 { c += 1; let i = c; for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func cond_nested_typed(target: Int) sync -> String? {
+    var c = -1
+    let got: String? = while c < 4 { c += 1; let i = c; for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func cond_nested_argument(target: Int) sync -> String? {
+    var c = -1
+    relay(while c < 4 { c += 1; let i = c; for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } })
+}
+
+func cond_nested_tail(target: Int) sync -> String? {
+    var c = -1
+    while c < 4 { c += 1; let i = c; for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+}
+
+func cond_nested_return(target: Int) sync -> String? {
+    var c = -1
+    return while c < 4 { c += 1; let i = c; for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+}
+
+func cond_inner_let(target: Int) sync -> String? {
+    var c = -1
+    let got = while c < 4 { c += 1; let i = c; let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func cond_inner_typed(target: Int) sync -> String? {
+    var c = -1
+    let got: String? = while c < 4 { c += 1; let i = c; let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func cond_inner_argument(target: Int) sync -> String? {
+    var c = -1
+    relay(while c < 4 { c += 1; let i = c; let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } })
+}
+
+func cond_inner_tail(target: Int) sync -> String? {
+    var c = -1
+    while c < 4 { c += 1; let i = c; let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+}
+
+func cond_inner_return(target: Int) sync -> String? {
+    var c = -1
+    return while c < 4 { c += 1; let i = c; let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+}
+
+func whilelet_valued_let(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    let got = while let i = it.next() { if i == target { break text(i) } }
+    got
+}
+
+func whilelet_valued_typed(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    let got: String? = while let i = it.next() { if i == target { break text(i) } }
+    got
+}
+
+func whilelet_valued_argument(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    relay(while let i = it.next() { if i == target { break text(i) } })
+}
+
+func whilelet_valued_tail(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    while let i = it.next() { if i == target { break text(i) } }
+}
+
+func whilelet_valued_return(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    return while let i = it.next() { if i == target { break text(i) } }
+}
+
+func whilelet_bare_let(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    let got = while let i = it.next() { if i == target { break text(i) }; if i == 3 { break } }
+    got
+}
+
+func whilelet_bare_typed(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    let got: String? = while let i = it.next() { if i == target { break text(i) }; if i == 3 { break } }
+    got
+}
+
+func whilelet_bare_argument(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    relay(while let i = it.next() { if i == target { break text(i) }; if i == 3 { break } })
+}
+
+func whilelet_bare_tail(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    while let i = it.next() { if i == target { break text(i) }; if i == 3 { break } }
+}
+
+func whilelet_bare_return(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    return while let i = it.next() { if i == target { break text(i) }; if i == 3 { break } }
+}
+
+func whilelet_nested_let(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    let got = while let i = it.next() { for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func whilelet_nested_typed(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    let got: String? = while let i = it.next() { for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func whilelet_nested_argument(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    relay(while let i = it.next() { for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } })
+}
+
+func whilelet_nested_tail(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    while let i = it.next() { for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+}
+
+func whilelet_nested_return(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    return while let i = it.next() { for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+}
+
+func whilelet_inner_let(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    let got = while let i = it.next() { let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func whilelet_inner_typed(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    let got: String? = while let i = it.next() { let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func whilelet_inner_argument(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    relay(while let i = it.next() { let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } })
+}
+
+func whilelet_inner_tail(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    while let i = it.next() { let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+}
+
+func whilelet_inner_return(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    return while let i = it.next() { let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+}
+
+func whilevar_valued_let(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    let got = while &var p = b.look(c + 1) { c += 1; let i = p; p += 1; if i == target { break text(i) } }
+    got
+}
+
+func whilevar_valued_typed(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    let got: String? = while &var p = b.look(c + 1) { c += 1; let i = p; p += 1; if i == target { break text(i) } }
+    got
+}
+
+func whilevar_valued_argument(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    relay(while &var p = b.look(c + 1) { c += 1; let i = p; p += 1; if i == target { break text(i) } })
+}
+
+func whilevar_valued_tail(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    while &var p = b.look(c + 1) { c += 1; let i = p; p += 1; if i == target { break text(i) } }
+}
+
+func whilevar_valued_return(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    return while &var p = b.look(c + 1) { c += 1; let i = p; p += 1; if i == target { break text(i) } }
+}
+
+func whilevar_bare_let(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    let got = while &var p = b.look(c + 1) { c += 1; let i = p; p += 1; if i == target { break text(i) }; if i == 3 { break } }
+    got
+}
+
+func whilevar_bare_typed(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    let got: String? = while &var p = b.look(c + 1) { c += 1; let i = p; p += 1; if i == target { break text(i) }; if i == 3 { break } }
+    got
+}
+
+func whilevar_bare_argument(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    relay(while &var p = b.look(c + 1) { c += 1; let i = p; p += 1; if i == target { break text(i) }; if i == 3 { break } })
+}
+
+func whilevar_bare_tail(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    while &var p = b.look(c + 1) { c += 1; let i = p; p += 1; if i == target { break text(i) }; if i == 3 { break } }
+}
+
+func whilevar_bare_return(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    return while &var p = b.look(c + 1) { c += 1; let i = p; p += 1; if i == target { break text(i) }; if i == 3 { break } }
+}
+
+func whilevar_nested_let(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    let got = while &var p = b.look(c + 1) { c += 1; let i = p; p += 1; for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func whilevar_nested_typed(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    let got: String? = while &var p = b.look(c + 1) { c += 1; let i = p; p += 1; for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func whilevar_nested_argument(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    relay(while &var p = b.look(c + 1) { c += 1; let i = p; p += 1; for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } })
+}
+
+func whilevar_nested_tail(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    while &var p = b.look(c + 1) { c += 1; let i = p; p += 1; for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+}
+
+func whilevar_nested_return(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    return while &var p = b.look(c + 1) { c += 1; let i = p; p += 1; for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+}
+
+func whilevar_inner_let(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    let got = while &var p = b.look(c + 1) { c += 1; let i = p; p += 1; let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func whilevar_inner_typed(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    let got: String? = while &var p = b.look(c + 1) { c += 1; let i = p; p += 1; let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func whilevar_inner_argument(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    relay(while &var p = b.look(c + 1) { c += 1; let i = p; p += 1; let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } })
+}
+
+func whilevar_inner_tail(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    while &var p = b.look(c + 1) { c += 1; let i = p; p += 1; let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+}
+
+func whilevar_inner_return(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    return while &var p = b.look(c + 1) { c += 1; let i = p; p += 1; let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+}
+
+func chain_valued_let(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    let go = true
+    let got = while let i = it.next() && go { if i == target { break text(i) } }
+    got
+}
+
+func chain_valued_typed(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    let go = true
+    let got: String? = while let i = it.next() && go { if i == target { break text(i) } }
+    got
+}
+
+func chain_valued_argument(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    let go = true
+    relay(while let i = it.next() && go { if i == target { break text(i) } })
+}
+
+func chain_valued_tail(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    let go = true
+    while let i = it.next() && go { if i == target { break text(i) } }
+}
+
+func chain_valued_return(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    let go = true
+    return while let i = it.next() && go { if i == target { break text(i) } }
+}
+
+func chain_bare_let(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    let go = true
+    let got = while let i = it.next() && go { if i == target { break text(i) }; if i == 3 { break } }
+    got
+}
+
+func chain_bare_typed(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    let go = true
+    let got: String? = while let i = it.next() && go { if i == target { break text(i) }; if i == 3 { break } }
+    got
+}
+
+func chain_bare_argument(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    let go = true
+    relay(while let i = it.next() && go { if i == target { break text(i) }; if i == 3 { break } })
+}
+
+func chain_bare_tail(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    let go = true
+    while let i = it.next() && go { if i == target { break text(i) }; if i == 3 { break } }
+}
+
+func chain_bare_return(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    let go = true
+    return while let i = it.next() && go { if i == target { break text(i) }; if i == 3 { break } }
+}
+
+func chain_nested_let(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    let go = true
+    let got = while let i = it.next() && go { for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func chain_nested_typed(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    let go = true
+    let got: String? = while let i = it.next() && go { for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func chain_nested_argument(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    let go = true
+    relay(while let i = it.next() && go { for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } })
+}
+
+func chain_nested_tail(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    let go = true
+    while let i = it.next() && go { for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+}
+
+func chain_nested_return(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    let go = true
+    return while let i = it.next() && go { for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+}
+
+func chain_inner_let(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    let go = true
+    let got = while let i = it.next() && go { let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func chain_inner_typed(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    let go = true
+    let got: String? = while let i = it.next() && go { let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func chain_inner_argument(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    let go = true
+    relay(while let i = it.next() && go { let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } })
+}
+
+func chain_inner_tail(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    let go = true
+    while let i = it.next() && go { let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+}
+
+func chain_inner_return(target: Int) sync -> String? {
+    var it = Count(n: 0)
+    let go = true
+    return while let i = it.next() && go { let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+}
+
+func oldwhile_valued_let(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    let got = while borrow var p = b.look(c + 1) { c += 1; let i = p; p += 1; if i == target { break text(i) } }
+    got
+}
+
+func oldwhile_valued_typed(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    let got: String? = while borrow var p = b.look(c + 1) { c += 1; let i = p; p += 1; if i == target { break text(i) } }
+    got
+}
+
+func oldwhile_valued_argument(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    relay(while borrow var p = b.look(c + 1) { c += 1; let i = p; p += 1; if i == target { break text(i) } })
+}
+
+func oldwhile_valued_tail(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    while borrow var p = b.look(c + 1) { c += 1; let i = p; p += 1; if i == target { break text(i) } }
+}
+
+func oldwhile_valued_return(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    return while borrow var p = b.look(c + 1) { c += 1; let i = p; p += 1; if i == target { break text(i) } }
+}
+
+func oldwhile_bare_let(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    let got = while borrow var p = b.look(c + 1) { c += 1; let i = p; p += 1; if i == target { break text(i) }; if i == 3 { break } }
+    got
+}
+
+func oldwhile_bare_typed(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    let got: String? = while borrow var p = b.look(c + 1) { c += 1; let i = p; p += 1; if i == target { break text(i) }; if i == 3 { break } }
+    got
+}
+
+func oldwhile_bare_argument(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    relay(while borrow var p = b.look(c + 1) { c += 1; let i = p; p += 1; if i == target { break text(i) }; if i == 3 { break } })
+}
+
+func oldwhile_bare_tail(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    while borrow var p = b.look(c + 1) { c += 1; let i = p; p += 1; if i == target { break text(i) }; if i == 3 { break } }
+}
+
+func oldwhile_bare_return(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    return while borrow var p = b.look(c + 1) { c += 1; let i = p; p += 1; if i == target { break text(i) }; if i == 3 { break } }
+}
+
+func oldwhile_nested_let(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    let got = while borrow var p = b.look(c + 1) { c += 1; let i = p; p += 1; for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func oldwhile_nested_typed(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    let got: String? = while borrow var p = b.look(c + 1) { c += 1; let i = p; p += 1; for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+    got
+}
+
+func oldwhile_nested_argument(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    relay(while borrow var p = b.look(c + 1) { c += 1; let i = p; p += 1; for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } })
+}
+
+func oldwhile_nested_tail(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    while borrow var p = b.look(c + 1) { c += 1; let i = p; p += 1; for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+}
+
+func oldwhile_nested_return(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    return while borrow var p = b.look(c + 1) { c += 1; let i = p; p += 1; for k in 0..3 { if k == 2 { break }; if i == 9 { break } }; if i == target { break text(i) } }
+}
+
+func oldwhile_inner_let(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    let got = while borrow var p = b.look(c + 1) { c += 1; let i = p; p += 1; let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func oldwhile_inner_typed(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    let got: String? = while borrow var p = b.look(c + 1) { c += 1; let i = p; p += 1; let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+    got
+}
+
+func oldwhile_inner_argument(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    relay(while borrow var p = b.look(c + 1) { c += 1; let i = p; p += 1; let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } })
+}
+
+func oldwhile_inner_tail(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    while borrow var p = b.look(c + 1) { c += 1; let i = p; p += 1; let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+}
+
+func oldwhile_inner_return(target: Int) sync -> String? {
+    var b = Board(cells: [0, 1, 2, 3, 4])
+    var c = -1
+    return while borrow var p = b.look(c + 1) { c += 1; let i = p; p += 1; let s = for k in 0..9 { if k == i && i == target { break text(k) } }; if let t = s { break t } }
+}
+
+func main() {
+    var failed = 0
+    failed = 0
+    check("infinite_valued_let 2", infinite_valued_let(2), "v2", &var failed)
+    check("infinite_valued_typed 2", infinite_valued_typed(2), "v2", &var failed)
+    check("infinite_valued_argument 2", infinite_valued_argument(2), "v2", &var failed)
+    check("infinite_valued_tail 2", infinite_valued_tail(2), "v2", &var failed)
+    check("infinite_valued_return 2", infinite_valued_return(2), "v2", &var failed)
+    check("infinite_nested_let 2", infinite_nested_let(2), "v2", &var failed)
+    check("infinite_nested_typed 2", infinite_nested_typed(2), "v2", &var failed)
+    check("infinite_nested_argument 2", infinite_nested_argument(2), "v2", &var failed)
+    check("infinite_nested_tail 2", infinite_nested_tail(2), "v2", &var failed)
+    check("infinite_nested_return 2", infinite_nested_return(2), "v2", &var failed)
+    check("infinite_inner_let 2", infinite_inner_let(2), "v2", &var failed)
+    check("infinite_inner_typed 2", infinite_inner_typed(2), "v2", &var failed)
+    check("infinite_inner_argument 2", infinite_inner_argument(2), "v2", &var failed)
+    check("infinite_inner_tail 2", infinite_inner_tail(2), "v2", &var failed)
+    check("infinite_inner_return 2", infinite_inner_return(2), "v2", &var failed)
+    if failed == 0 { print("infinite 15 ok") } else { print("infinite {failed} failed") }
+    failed = 0
+    check("cond_valued_let 2", cond_valued_let(2), "v2", &var failed)
+    check("cond_valued_let 7", cond_valued_let(7), "none", &var failed)
+    check("cond_valued_typed 2", cond_valued_typed(2), "v2", &var failed)
+    check("cond_valued_typed 7", cond_valued_typed(7), "none", &var failed)
+    check("cond_valued_argument 2", cond_valued_argument(2), "v2", &var failed)
+    check("cond_valued_argument 7", cond_valued_argument(7), "none", &var failed)
+    check("cond_valued_tail 2", cond_valued_tail(2), "v2", &var failed)
+    check("cond_valued_tail 7", cond_valued_tail(7), "none", &var failed)
+    check("cond_valued_return 2", cond_valued_return(2), "v2", &var failed)
+    check("cond_valued_return 7", cond_valued_return(7), "none", &var failed)
+    check("cond_bare_let 2", cond_bare_let(2), "v2", &var failed)
+    check("cond_bare_let 7", cond_bare_let(7), "none", &var failed)
+    check("cond_bare_typed 2", cond_bare_typed(2), "v2", &var failed)
+    check("cond_bare_typed 7", cond_bare_typed(7), "none", &var failed)
+    check("cond_bare_argument 2", cond_bare_argument(2), "v2", &var failed)
+    check("cond_bare_argument 7", cond_bare_argument(7), "none", &var failed)
+    check("cond_bare_tail 2", cond_bare_tail(2), "v2", &var failed)
+    check("cond_bare_tail 7", cond_bare_tail(7), "none", &var failed)
+    check("cond_bare_return 2", cond_bare_return(2), "v2", &var failed)
+    check("cond_bare_return 7", cond_bare_return(7), "none", &var failed)
+    check("cond_nested_let 2", cond_nested_let(2), "v2", &var failed)
+    check("cond_nested_let 7", cond_nested_let(7), "none", &var failed)
+    check("cond_nested_typed 2", cond_nested_typed(2), "v2", &var failed)
+    check("cond_nested_typed 7", cond_nested_typed(7), "none", &var failed)
+    check("cond_nested_argument 2", cond_nested_argument(2), "v2", &var failed)
+    check("cond_nested_argument 7", cond_nested_argument(7), "none", &var failed)
+    check("cond_nested_tail 2", cond_nested_tail(2), "v2", &var failed)
+    check("cond_nested_tail 7", cond_nested_tail(7), "none", &var failed)
+    check("cond_nested_return 2", cond_nested_return(2), "v2", &var failed)
+    check("cond_nested_return 7", cond_nested_return(7), "none", &var failed)
+    check("cond_inner_let 2", cond_inner_let(2), "v2", &var failed)
+    check("cond_inner_let 7", cond_inner_let(7), "none", &var failed)
+    check("cond_inner_typed 2", cond_inner_typed(2), "v2", &var failed)
+    check("cond_inner_typed 7", cond_inner_typed(7), "none", &var failed)
+    check("cond_inner_argument 2", cond_inner_argument(2), "v2", &var failed)
+    check("cond_inner_argument 7", cond_inner_argument(7), "none", &var failed)
+    check("cond_inner_tail 2", cond_inner_tail(2), "v2", &var failed)
+    check("cond_inner_tail 7", cond_inner_tail(7), "none", &var failed)
+    check("cond_inner_return 2", cond_inner_return(2), "v2", &var failed)
+    check("cond_inner_return 7", cond_inner_return(7), "none", &var failed)
+    if failed == 0 { print("cond 40 ok") } else { print("cond {failed} failed") }
+    failed = 0
+    check("whilelet_valued_let 2", whilelet_valued_let(2), "v2", &var failed)
+    check("whilelet_valued_let 7", whilelet_valued_let(7), "none", &var failed)
+    check("whilelet_valued_typed 2", whilelet_valued_typed(2), "v2", &var failed)
+    check("whilelet_valued_typed 7", whilelet_valued_typed(7), "none", &var failed)
+    check("whilelet_valued_argument 2", whilelet_valued_argument(2), "v2", &var failed)
+    check("whilelet_valued_argument 7", whilelet_valued_argument(7), "none", &var failed)
+    check("whilelet_valued_tail 2", whilelet_valued_tail(2), "v2", &var failed)
+    check("whilelet_valued_tail 7", whilelet_valued_tail(7), "none", &var failed)
+    check("whilelet_valued_return 2", whilelet_valued_return(2), "v2", &var failed)
+    check("whilelet_valued_return 7", whilelet_valued_return(7), "none", &var failed)
+    check("whilelet_bare_let 2", whilelet_bare_let(2), "v2", &var failed)
+    check("whilelet_bare_let 7", whilelet_bare_let(7), "none", &var failed)
+    check("whilelet_bare_typed 2", whilelet_bare_typed(2), "v2", &var failed)
+    check("whilelet_bare_typed 7", whilelet_bare_typed(7), "none", &var failed)
+    check("whilelet_bare_argument 2", whilelet_bare_argument(2), "v2", &var failed)
+    check("whilelet_bare_argument 7", whilelet_bare_argument(7), "none", &var failed)
+    check("whilelet_bare_tail 2", whilelet_bare_tail(2), "v2", &var failed)
+    check("whilelet_bare_tail 7", whilelet_bare_tail(7), "none", &var failed)
+    check("whilelet_bare_return 2", whilelet_bare_return(2), "v2", &var failed)
+    check("whilelet_bare_return 7", whilelet_bare_return(7), "none", &var failed)
+    check("whilelet_nested_let 2", whilelet_nested_let(2), "v2", &var failed)
+    check("whilelet_nested_let 7", whilelet_nested_let(7), "none", &var failed)
+    check("whilelet_nested_typed 2", whilelet_nested_typed(2), "v2", &var failed)
+    check("whilelet_nested_typed 7", whilelet_nested_typed(7), "none", &var failed)
+    check("whilelet_nested_argument 2", whilelet_nested_argument(2), "v2", &var failed)
+    check("whilelet_nested_argument 7", whilelet_nested_argument(7), "none", &var failed)
+    check("whilelet_nested_tail 2", whilelet_nested_tail(2), "v2", &var failed)
+    check("whilelet_nested_tail 7", whilelet_nested_tail(7), "none", &var failed)
+    check("whilelet_nested_return 2", whilelet_nested_return(2), "v2", &var failed)
+    check("whilelet_nested_return 7", whilelet_nested_return(7), "none", &var failed)
+    check("whilelet_inner_let 2", whilelet_inner_let(2), "v2", &var failed)
+    check("whilelet_inner_let 7", whilelet_inner_let(7), "none", &var failed)
+    check("whilelet_inner_typed 2", whilelet_inner_typed(2), "v2", &var failed)
+    check("whilelet_inner_typed 7", whilelet_inner_typed(7), "none", &var failed)
+    check("whilelet_inner_argument 2", whilelet_inner_argument(2), "v2", &var failed)
+    check("whilelet_inner_argument 7", whilelet_inner_argument(7), "none", &var failed)
+    check("whilelet_inner_tail 2", whilelet_inner_tail(2), "v2", &var failed)
+    check("whilelet_inner_tail 7", whilelet_inner_tail(7), "none", &var failed)
+    check("whilelet_inner_return 2", whilelet_inner_return(2), "v2", &var failed)
+    check("whilelet_inner_return 7", whilelet_inner_return(7), "none", &var failed)
+    if failed == 0 { print("whilelet 40 ok") } else { print("whilelet {failed} failed") }
+    failed = 0
+    check("whilevar_valued_let 2", whilevar_valued_let(2), "v2", &var failed)
+    check("whilevar_valued_let 7", whilevar_valued_let(7), "none", &var failed)
+    check("whilevar_valued_typed 2", whilevar_valued_typed(2), "v2", &var failed)
+    check("whilevar_valued_typed 7", whilevar_valued_typed(7), "none", &var failed)
+    check("whilevar_valued_argument 2", whilevar_valued_argument(2), "v2", &var failed)
+    check("whilevar_valued_argument 7", whilevar_valued_argument(7), "none", &var failed)
+    check("whilevar_valued_tail 2", whilevar_valued_tail(2), "v2", &var failed)
+    check("whilevar_valued_tail 7", whilevar_valued_tail(7), "none", &var failed)
+    check("whilevar_valued_return 2", whilevar_valued_return(2), "v2", &var failed)
+    check("whilevar_valued_return 7", whilevar_valued_return(7), "none", &var failed)
+    check("whilevar_bare_let 2", whilevar_bare_let(2), "v2", &var failed)
+    check("whilevar_bare_let 7", whilevar_bare_let(7), "none", &var failed)
+    check("whilevar_bare_typed 2", whilevar_bare_typed(2), "v2", &var failed)
+    check("whilevar_bare_typed 7", whilevar_bare_typed(7), "none", &var failed)
+    check("whilevar_bare_argument 2", whilevar_bare_argument(2), "v2", &var failed)
+    check("whilevar_bare_argument 7", whilevar_bare_argument(7), "none", &var failed)
+    check("whilevar_bare_tail 2", whilevar_bare_tail(2), "v2", &var failed)
+    check("whilevar_bare_tail 7", whilevar_bare_tail(7), "none", &var failed)
+    check("whilevar_bare_return 2", whilevar_bare_return(2), "v2", &var failed)
+    check("whilevar_bare_return 7", whilevar_bare_return(7), "none", &var failed)
+    check("whilevar_nested_let 2", whilevar_nested_let(2), "v2", &var failed)
+    check("whilevar_nested_let 7", whilevar_nested_let(7), "none", &var failed)
+    check("whilevar_nested_typed 2", whilevar_nested_typed(2), "v2", &var failed)
+    check("whilevar_nested_typed 7", whilevar_nested_typed(7), "none", &var failed)
+    check("whilevar_nested_argument 2", whilevar_nested_argument(2), "v2", &var failed)
+    check("whilevar_nested_argument 7", whilevar_nested_argument(7), "none", &var failed)
+    check("whilevar_nested_tail 2", whilevar_nested_tail(2), "v2", &var failed)
+    check("whilevar_nested_tail 7", whilevar_nested_tail(7), "none", &var failed)
+    check("whilevar_nested_return 2", whilevar_nested_return(2), "v2", &var failed)
+    check("whilevar_nested_return 7", whilevar_nested_return(7), "none", &var failed)
+    check("whilevar_inner_let 2", whilevar_inner_let(2), "v2", &var failed)
+    check("whilevar_inner_let 7", whilevar_inner_let(7), "none", &var failed)
+    check("whilevar_inner_typed 2", whilevar_inner_typed(2), "v2", &var failed)
+    check("whilevar_inner_typed 7", whilevar_inner_typed(7), "none", &var failed)
+    check("whilevar_inner_argument 2", whilevar_inner_argument(2), "v2", &var failed)
+    check("whilevar_inner_argument 7", whilevar_inner_argument(7), "none", &var failed)
+    check("whilevar_inner_tail 2", whilevar_inner_tail(2), "v2", &var failed)
+    check("whilevar_inner_tail 7", whilevar_inner_tail(7), "none", &var failed)
+    check("whilevar_inner_return 2", whilevar_inner_return(2), "v2", &var failed)
+    check("whilevar_inner_return 7", whilevar_inner_return(7), "none", &var failed)
+    if failed == 0 { print("whilevar 40 ok") } else { print("whilevar {failed} failed") }
+    failed = 0
+    check("chain_valued_let 2", chain_valued_let(2), "v2", &var failed)
+    check("chain_valued_let 7", chain_valued_let(7), "none", &var failed)
+    check("chain_valued_typed 2", chain_valued_typed(2), "v2", &var failed)
+    check("chain_valued_typed 7", chain_valued_typed(7), "none", &var failed)
+    check("chain_valued_argument 2", chain_valued_argument(2), "v2", &var failed)
+    check("chain_valued_argument 7", chain_valued_argument(7), "none", &var failed)
+    check("chain_valued_tail 2", chain_valued_tail(2), "v2", &var failed)
+    check("chain_valued_tail 7", chain_valued_tail(7), "none", &var failed)
+    check("chain_valued_return 2", chain_valued_return(2), "v2", &var failed)
+    check("chain_valued_return 7", chain_valued_return(7), "none", &var failed)
+    check("chain_bare_let 2", chain_bare_let(2), "v2", &var failed)
+    check("chain_bare_let 7", chain_bare_let(7), "none", &var failed)
+    check("chain_bare_typed 2", chain_bare_typed(2), "v2", &var failed)
+    check("chain_bare_typed 7", chain_bare_typed(7), "none", &var failed)
+    check("chain_bare_argument 2", chain_bare_argument(2), "v2", &var failed)
+    check("chain_bare_argument 7", chain_bare_argument(7), "none", &var failed)
+    check("chain_bare_tail 2", chain_bare_tail(2), "v2", &var failed)
+    check("chain_bare_tail 7", chain_bare_tail(7), "none", &var failed)
+    check("chain_bare_return 2", chain_bare_return(2), "v2", &var failed)
+    check("chain_bare_return 7", chain_bare_return(7), "none", &var failed)
+    check("chain_nested_let 2", chain_nested_let(2), "v2", &var failed)
+    check("chain_nested_let 7", chain_nested_let(7), "none", &var failed)
+    check("chain_nested_typed 2", chain_nested_typed(2), "v2", &var failed)
+    check("chain_nested_typed 7", chain_nested_typed(7), "none", &var failed)
+    check("chain_nested_argument 2", chain_nested_argument(2), "v2", &var failed)
+    check("chain_nested_argument 7", chain_nested_argument(7), "none", &var failed)
+    check("chain_nested_tail 2", chain_nested_tail(2), "v2", &var failed)
+    check("chain_nested_tail 7", chain_nested_tail(7), "none", &var failed)
+    check("chain_nested_return 2", chain_nested_return(2), "v2", &var failed)
+    check("chain_nested_return 7", chain_nested_return(7), "none", &var failed)
+    check("chain_inner_let 2", chain_inner_let(2), "v2", &var failed)
+    check("chain_inner_let 7", chain_inner_let(7), "none", &var failed)
+    check("chain_inner_typed 2", chain_inner_typed(2), "v2", &var failed)
+    check("chain_inner_typed 7", chain_inner_typed(7), "none", &var failed)
+    check("chain_inner_argument 2", chain_inner_argument(2), "v2", &var failed)
+    check("chain_inner_argument 7", chain_inner_argument(7), "none", &var failed)
+    check("chain_inner_tail 2", chain_inner_tail(2), "v2", &var failed)
+    check("chain_inner_tail 7", chain_inner_tail(7), "none", &var failed)
+    check("chain_inner_return 2", chain_inner_return(2), "v2", &var failed)
+    check("chain_inner_return 7", chain_inner_return(7), "none", &var failed)
+    if failed == 0 { print("chain 40 ok") } else { print("chain {failed} failed") }
+    failed = 0
+    check("oldwhile_valued_let 2", oldwhile_valued_let(2), "v2", &var failed)
+    check("oldwhile_valued_let 7", oldwhile_valued_let(7), "none", &var failed)
+    check("oldwhile_valued_typed 2", oldwhile_valued_typed(2), "v2", &var failed)
+    check("oldwhile_valued_typed 7", oldwhile_valued_typed(7), "none", &var failed)
+    check("oldwhile_valued_argument 2", oldwhile_valued_argument(2), "v2", &var failed)
+    check("oldwhile_valued_argument 7", oldwhile_valued_argument(7), "none", &var failed)
+    check("oldwhile_valued_tail 2", oldwhile_valued_tail(2), "v2", &var failed)
+    check("oldwhile_valued_tail 7", oldwhile_valued_tail(7), "none", &var failed)
+    check("oldwhile_valued_return 2", oldwhile_valued_return(2), "v2", &var failed)
+    check("oldwhile_valued_return 7", oldwhile_valued_return(7), "none", &var failed)
+    check("oldwhile_bare_let 2", oldwhile_bare_let(2), "v2", &var failed)
+    check("oldwhile_bare_let 7", oldwhile_bare_let(7), "none", &var failed)
+    check("oldwhile_bare_typed 2", oldwhile_bare_typed(2), "v2", &var failed)
+    check("oldwhile_bare_typed 7", oldwhile_bare_typed(7), "none", &var failed)
+    check("oldwhile_bare_argument 2", oldwhile_bare_argument(2), "v2", &var failed)
+    check("oldwhile_bare_argument 7", oldwhile_bare_argument(7), "none", &var failed)
+    check("oldwhile_bare_tail 2", oldwhile_bare_tail(2), "v2", &var failed)
+    check("oldwhile_bare_tail 7", oldwhile_bare_tail(7), "none", &var failed)
+    check("oldwhile_bare_return 2", oldwhile_bare_return(2), "v2", &var failed)
+    check("oldwhile_bare_return 7", oldwhile_bare_return(7), "none", &var failed)
+    check("oldwhile_nested_let 2", oldwhile_nested_let(2), "v2", &var failed)
+    check("oldwhile_nested_let 7", oldwhile_nested_let(7), "none", &var failed)
+    check("oldwhile_nested_typed 2", oldwhile_nested_typed(2), "v2", &var failed)
+    check("oldwhile_nested_typed 7", oldwhile_nested_typed(7), "none", &var failed)
+    check("oldwhile_nested_argument 2", oldwhile_nested_argument(2), "v2", &var failed)
+    check("oldwhile_nested_argument 7", oldwhile_nested_argument(7), "none", &var failed)
+    check("oldwhile_nested_tail 2", oldwhile_nested_tail(2), "v2", &var failed)
+    check("oldwhile_nested_tail 7", oldwhile_nested_tail(7), "none", &var failed)
+    check("oldwhile_nested_return 2", oldwhile_nested_return(2), "v2", &var failed)
+    check("oldwhile_nested_return 7", oldwhile_nested_return(7), "none", &var failed)
+    check("oldwhile_inner_let 2", oldwhile_inner_let(2), "v2", &var failed)
+    check("oldwhile_inner_let 7", oldwhile_inner_let(7), "none", &var failed)
+    check("oldwhile_inner_typed 2", oldwhile_inner_typed(2), "v2", &var failed)
+    check("oldwhile_inner_typed 7", oldwhile_inner_typed(7), "none", &var failed)
+    check("oldwhile_inner_argument 2", oldwhile_inner_argument(2), "v2", &var failed)
+    check("oldwhile_inner_argument 7", oldwhile_inner_argument(7), "none", &var failed)
+    check("oldwhile_inner_tail 2", oldwhile_inner_tail(2), "v2", &var failed)
+    check("oldwhile_inner_tail 7", oldwhile_inner_tail(7), "none", &var failed)
+    check("oldwhile_inner_return 2", oldwhile_inner_return(2), "v2", &var failed)
+    check("oldwhile_inner_return 7", oldwhile_inner_return(7), "none", &var failed)
+    if failed == 0 { print("oldwhile 40 ok") } else { print("oldwhile {failed} failed") }
+}

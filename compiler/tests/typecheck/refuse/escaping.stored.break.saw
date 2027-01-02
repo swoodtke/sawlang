@@ -1,0 +1,10 @@
+// refuses: escaping.stored at 7:27
+// errors: 1
+// message: and the value the `break` gives its loop holds it past the call
+// a non-escaping closure that a `break` gives its loop, whose value would hold it
+
+func run(f: () -> Int) -> Int {
+    let g = while { break f }
+    g()
+}
+func main() { print(run({ 3 })) }

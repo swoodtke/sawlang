@@ -1,0 +1,7 @@
+// refuses: type.mismatch at 7:86
+// errors: 1
+// message: a Result wraps only where a value lands in a declared Result slot
+// beside a Result, a value of a loop that can run out is not wrapped in one: the loop gives an Optional of them
+
+func whole() -> Result<Int, String> { 5 }
+func main() { let x = for k in 0..3 { if k == 1 { break whole() }; if k == 2 { break 3 } }; print(x.is_some()) }

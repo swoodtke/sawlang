@@ -1,0 +1,40 @@
+// probe: stated
+// about: a task cancelled at a wait inside a loop with a value: the body's own values end, and the loop's value is never made, or is made once (SL-674)
+// speeds: -O0 -O2
+// leaks: none
+// prints: waiting
+// prints: drop held
+// prints: cut 0
+// prints: drop held
+// prints: drop answer
+// prints: cut 1
+import std.task.*
+import std.channel.{Channel}
+
+struct Res: NoCopy { name: String }
+extension Res { func deinit(&var self) { print("drop {self.name}") } }
+
+func work(ready: Channel<Int>, answers: Int) -> Int {
+    var n = 0
+    let got = while {
+        let held = Res(name: "he{"ld"}")
+        if n == answers { break Res(name: "ans{"wer"}") }
+        n += 1
+        try! ready.send(held.name.len())
+        sleep(Duration.ms(60_000))
+        if cancelled() { return 0 }
+    }
+    got.name.len() - 5
+}
+
+func main() {
+    let ready = try! Channel<Int>()
+    let group = TaskGroup()
+    let h = group.spawn(work(ready, answers: 9))
+    let _ = try! ready.receive()
+    print("waiting")
+    h.cancel()
+    print("cut {h.join()}")
+    let k = group.spawn(work(ready, answers: 0))
+    print("cut {k.join()}")
+}

@@ -1,0 +1,11 @@
+// refuses: type.mismatch at 9:18
+// errors: 1
+// message: this `while` can end with no `break`
+// message: or write `while { … }`, which ends only by a `break`
+// a `while` with a condition can end with no `break` too, and the message names `while { }`, which cannot
+
+func main() {
+    var i = 0
+    let x: Int = while i < 9 { if i == 4 { break i }; i += 1 }
+    print(x)
+}
