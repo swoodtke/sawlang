@@ -1,0 +1,55 @@
+// An optional pointer in memory is one word, null for `None`, on the target's
+// own word: each struct is written through its fields and read back as words, as C
+// reads it, then written as words and read through its fields (SL-1563).
+
+import fscore.*
+
+struct Node {
+    head: Int32,
+    name: UnsafePointer<Int8>?,
+    next: Int,
+}
+
+struct Operations {
+    start: FuncPointer<(Int) sync -> Int>?,
+    stop: FuncPointer<(Int) sync -> Int>?,
+    context: UnsafePointer<Int8>?,
+    version: Int,
+}
+
+unsafe static var NODE: Node
+unsafe static var OPERATIONS: Operations
+
+func doubled(n: Int) sync -> Int { n * 2 }
+
+func run(f: FuncPointer<(Int) sync -> Int>?, n: Int) -> Int {
+    if let g = f { g(n) } else { -1 }
+}
+
+@export("fs_main")
+func fs_main() unsafe {
+    let word = sizeof<Int>()
+    check_value("node_size", sizeof<Node>(), 3 * word)
+    check_value("operations_size", sizeof<Operations>(), 4 * word)
+    let node = (&var NODE) as UnsafePointer<Node> as Int as UnsafePointer<Int>
+    check("zero_is_none", NODE.name.is_none())
+    NODE = Node(head: 7, name: 64 as UnsafePointer<Int8>, next: 42)
+    check_value("name_word", node[1], 64)
+    check_value("next_word", node[2], 42)
+    NODE.name = None
+    check_value("none_word", node[1], 0)
+    node[1] = 128
+    check_value("name_read", if let p = NODE.name { p as Int } else { -1 }, 128)
+    node[1] = 0
+    check("null_read", NODE.name.is_none())
+    let table = (&var OPERATIONS) as UnsafePointer<Operations> as Int as UnsafePointer<Int>
+    OPERATIONS = Operations(start: doubled, stop: None, context: None, version: 3)
+    check_value("start", run(OPERATIONS.start, 21), 42)
+    check_value("stop_word", table[1], 0)
+    check_value("version_word", table[3], 3)
+    table[1] = table[0]
+    table[0] = 0
+    check_value("start_gone", run(OPERATIONS.start, 21), -1)
+    check_value("stop_set", run(OPERATIONS.stop, 21), 42)
+    finish("optional_pointer_word")
+}

@@ -1,0 +1,82 @@
+// Conformance row U71 — a null written through a `&var` to the payload makes the Optional `None`
+//
+// `if &var p = o`, `case Some(&var p)`, `f(&var o!)`, `borrow var`
+// and the cast `(&var o!) as UnsafePointer<P>` each name the pointer inside an
+// optional pointer. A write of null through one is allowed, and afterwards
+// the Optional reads as `None`. The block that holds the name goes on with a
+// pointer that is 0: it is still the variable it was bound to (SL-1563).
+// EXPECT: success
+// EXPECT-OUTPUT:
+// if var none 0
+// case none 0
+// call none
+// borrow none 0
+// cast none
+// generic none
+// function none 0
+// control some 17
+
+struct Node { name: UnsafePointer<Int8>?, next: Int }
+struct Hook { run: FuncPointer<(Int) sync -> Int>? }
+
+func nothing() unsafe -> UnsafePointer<Int8> { 0 as UnsafePointer<Int8> }
+
+func set(p: &var UnsafePointer<Int8>) unsafe { p = nothing() }
+
+func named(o: Bool) -> String { if o { "some" } else { "none" } }
+
+func blank<T: Copy>(o: &var T?, x: T) { if o.is_some() { o = x } }
+
+func main() unsafe {
+    let real = 16 as UnsafePointer<Int8>
+    var n = Node(name: real, next: 1)
+
+    var inside = -1
+    if &var p = n.name {
+        p = nothing()
+        inside = p as Int
+    }
+    print("if var {named(n.name.is_some())} {inside}")
+
+    n.name = real
+    match n.name {
+        case Some(&var p) -> {
+            p = nothing()
+            inside = p as Int
+        },
+        case None -> {}
+    }
+    print("case {named(n.name.is_some())} {inside}")
+
+    n.name = real
+    set(&var n.name!)
+    print("call {named(n.name.is_some())}")
+
+    n.name = real
+    borrow var p = n.name! {
+        p = nothing()
+        inside = p as Int
+    }
+    print("borrow {named(n.name.is_some())} {inside}")
+
+    n.name = real
+    let through = (&var n.name!) as UnsafePointer<UnsafePointer<Int8>>
+    *through = nothing()
+    print("cast {named(n.name.is_some())}")
+
+    var o: UnsafePointer<Int8>? = real
+    let zero = nothing()
+    blank(&var o, zero)
+    print("generic {named(o.is_some())}")
+
+    var hook = Hook(run: None)
+    let raw = FuncPointer<(Int) sync -> Int>.from_raw(0 as UnsafePointer<UInt8>)
+    hook.run = raw
+    print("function {named(hook.run.is_some())} {hook.run.is_some() as Int}")
+
+    n.name = real
+    if &var p = n.name {
+        p = p + 1
+    }
+    print("control {named(n.name.is_some())} {n.name! as Int}")
+}

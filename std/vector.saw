@@ -395,11 +395,21 @@ extension Vector<T, A: Allocator = GlobalAllocator> {
         move buf[self.length]
     }
 
+    // Destroys the last element of a vector that has one. It makes no `T?`,
+    // whose `None` a null pointer would be.
+    func drop_last(&var self) unsafe {
+        guard let buf = self.buffer else {
+            return
+        }
+        self.length = self.length - 1
+        let _ = move buf[self.length]
+    }
+
     /// Removes every element, destroying each, last first, and keeps the
     /// capacity.
     public func clear(&var self) {
         while self.length > 0 {
-            let _ = self.pop()
+            self.drop_last()
         }
     }
 
@@ -483,7 +493,7 @@ extension Vector<T, A: Allocator = GlobalAllocator> {
             panic("Vector.truncate: length {} is negative", to)
         }
         while self.length > to {
-            let _ = self.pop()
+            self.drop_last()
         }
     }
 

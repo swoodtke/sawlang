@@ -1,11 +1,11 @@
 // probe: stated
 // about: a `TaskGroup(threads:)` whose lock the allocator refuses returns `Err(AllocError)` naming the lock, and a pool made after the refusal runs (SL-933)
 // speeds: -O0 -O2
-// prints: lock refused: allocation of 504 bytes (align 16) failed
+// prints: lock refused: allocation of 448 bytes (align 16) failed
 // prints: joined 42
 // The pool's code is a link-time constant, so the constructor's only
 // allocation is its one block (std.taskgroup): the group's core, then the gate
-// that holds its lock, its condition variable and its timers, 504 bytes at
+// that holds its lock, its condition variable and its timers, 448 bytes at
 // alignment 16 on a 64-bit host. With every allocation refused that
 // block is the one refused, and nothing is left half-made. The result is
 // matched where the constructor builds it, and

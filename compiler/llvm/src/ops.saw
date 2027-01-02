@@ -188,6 +188,16 @@ extension LlEmitter {
             case Case -> {
                 let l = self.lay_at(&var mono, &var target, rv.ty, node)
                 let c = target.case_of(&var mono.dp.bc.mir.tc, rv.ty, rv.decl)
+                if l.shape == TargetShape.Nullable {
+                    if rv.count == 0 {
+                        self.store("ptr", "null", dest)
+                        return
+                    }
+                    let o = mono.dp.bc.mir.lists[rv.first]
+                    let v = self.operand_value(&var mono, &var target, o, node)
+                    self.store("ptr", v, dest)
+                    return
+                }
                 var tag = StringBuilder()
                 try! tag.append(ll_fit_signed(c.tag, l.tag_bytes * 8))
                 self.store(ll_tag_type(&l), tag.build(), dest)
@@ -272,7 +282,7 @@ extension LlEmitter {
         let left_type = mono.dp.bc.mir.operands[a].ty
         let right_type = mono.dp.bc.mir.operands[b].ty
         let l = self.lay_at(&var mono, &var target, left_type, node)
-        if l.kind == TargetKind.Memory {
+        if l.kind == TargetKind.Memory || l.shape == TargetShape.Nullable {
             self.memory_comparison(&var mono, &var target, op, a, b, left_type, dest, node)
             return
         }
@@ -384,9 +394,10 @@ extension LlEmitter {
         self.store("double", v, dest)
     }
 
-    // `==` or `!=` on a trivially copyable value held in memory: its
-    // automatic Equatable, which compares member by member, a payload-free
-    // enum by its case and an Optional by its case and then its payload.
+    // `==` or `!=` on a trivially copyable value held in memory, or an
+    // optional pointer held in one word: its automatic Equatable, which
+    // compares member by member, a payload-free enum by its case and an
+    // Optional by its case and then its payload.
     func memory_comparison(&var self, mono: &var MonoProgram, target: &var Target, op: String, a: Int, b: Int,
                            t: Int, dest: String, node: Int) {
         let equality = op.equals("==") || op.equals("!=")

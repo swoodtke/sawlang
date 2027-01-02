@@ -651,6 +651,26 @@ TEST_CASES = [
                        "fs done func_pointer_table ok"],
         "expect_clean_exit": True,
     },
+    {
+        # An optional pointer's one word in memory, read and written as words,
+        # a table of optional callbacks among them (SL-1563).
+        "name": "optional_pointer_word",
+        "expect_out": ["fs check node_size=1",
+                       "fs check operations_size=1",
+                       "fs check zero_is_none=1",
+                       "fs check name_word=1",
+                       "fs check next_word=1",
+                       "fs check none_word=1",
+                       "fs check name_read=1",
+                       "fs check null_read=1",
+                       "fs check start=1",
+                       "fs check stop_word=1",
+                       "fs check version_word=1",
+                       "fs check start_gone=1",
+                       "fs check stop_set=1",
+                       "fs done optional_pointer_word ok"],
+        "expect_clean_exit": True,
+    },
     # --- the runtime provider -------------------------------------------------
     {
         # The seams REACHED by a running program: the line writer, alloc and

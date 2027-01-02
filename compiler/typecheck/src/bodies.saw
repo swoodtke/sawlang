@@ -5151,9 +5151,9 @@ extension TcProgram {
     // A non-`blocking` `extern "C"` function `d`, named `name`, whose
     // signature is the pointer's: its own C symbol is the address. An extern
     // promises promptness, so it is `sync` by its declaration. A variadic
-    // one has no fixed signature to be called under, and an optional pointer
-    // crosses C as a nullable one, which a call through a function pointer
-    // does not make yet; both are refused. Returns `d`, or -1 once refused.
+    // one has no fixed signature to be called under, and a signature that
+    // holds an optional pointer is not admitted yet; both are refused.
+    // Returns `d`, or -1 once refused (SL-1549).
     func func_pointer_extern(&var self, e: Int, name: &String, d: Int) -> Int {
         let s = self.sigs[d]
         if (s.flags & TC_FLAG_VARIADIC) != 0 {

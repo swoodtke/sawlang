@@ -19,7 +19,7 @@ FuncPointer<(UnsafePointer<Int8>, Int) unsafe sync -> Void>: size 8 align 8 poin
 Int: size 8 align 8 int
 Never: size 0 align 1 zero
 Result<Int, Int>: size 16 align 8 enum tag 4, Ok=0 @8, Err=1 @8
-Result<Int, try_route.Domain>: size 48 align 8 enum tag 4, Ok=0 @8, Err=1 @8
+Result<Int, try_route.Domain>: size 40 align 8 enum tag 4, Ok=0 @8, Err=1 @8
 Result<Int, try_route.Small>: size 16 align 8 enum tag 4, Ok=0 @8, Err=1 @8
 Result<Int, try_route.Wrap<try_route.Small>>: size 24 align 8 enum tag 4, Ok=0 @8, Err=1 @8
 String: size 8 align 8 record offsets 0
@@ -31,6 +31,6 @@ Void: size 0 align 1 zero
 std.alloc.GlobalAllocator: size 0 align 1 record offsets
 std.atomic.LoadOrder: size 1 align 1 int tag 1, Relaxed=0, Acquire=1, SequentiallyConsistent=4
 std.atomic.MemoryOrder: size 1 align 1 int tag 1, Relaxed=0, Acquire=1, Release=2, AcquireRelease=3, SequentiallyConsistent=4
-try_route.Domain: size 40 align 8 enum tag 4, Small=0 @8, Owned=1 @8, Bare=2
+try_route.Domain: size 32 align 8 enum tag 4, Small=0 @8, Owned=1 @8, Bare=2
 try_route.Small: size 8 align 8 record offsets 0
 try_route.Wrap<try_route.Small>: size 16 align 8 enum tag 4, Inner=0 @8

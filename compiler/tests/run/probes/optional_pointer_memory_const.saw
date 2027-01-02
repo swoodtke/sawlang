@@ -1,0 +1,503 @@
+// probe: stated
+// about: an `UnsafeConstPointer<Int8>?` in memory that C reads is one word, null for `None`: each place of the table, a struct's field, the Optional alone, an array, a struct in a struct, a tuple, a static, an enum's payload, a generic's field, a vector's elements, a box's value, a callback's argument and the rest, written by Saw and read by C's own declaration of it, and written by C and read by Saw, with a value and with `None` (SL-1563)
+// speeds: -O0 -O2
+// c helper: optional_pointer_memory_const.c
+// leaks: none
+// prints: a struct's field: true true true true
+// prints: the same through `&` and `&var`: true true true true
+// prints: the Optional alone, `&` and `&var`: true true true true
+// prints: a pointer to the Optional (`char **`): true true true true
+// prints: an array `[P?; 3]`: true true true true
+// prints: an array that C made, ended by NULL: true true true true
+// prints: an array field of a struct: true true true true
+// prints: a struct inside a struct: true true true true
+// prints: a tuple: true true true true
+// prints: a static struct that C writes: true true true true
+// prints: a static array of them: true true true true
+// prints: a payload of an enum: true true true true
+// prints: a generic struct `Cell<P?>`: true true true true
+// prints: a generic's field `T?`, T a pointer: true true true true
+// prints: a `Vector<P?>`'s elements: true true true true
+// prints: a `Box<Node>`'s value: true true true true
+// prints: behind a `FuncPointer` that C calls: true true true true
+// prints: `UnsafeMutableInterior<P?>`: true true true true
+// prints: a static that is the Optional itself: true true true true
+// prints: an `extern`'s parameter and result: true true true true
+// prints: nested, `P??`, as a flag and a pointer: true true true true
+
+// The address in `p`, 0 for `None`.
+func address(p: UnsafeConstPointer<Int8>?) unsafe sync -> Int {
+    if let q = p { q as Int } else { 0 }
+}
+
+extern "C" {
+    func c_read_1(n: UnsafePointer<Node_1>) -> Int
+    func c_write_1(n: UnsafePointer<Node_1>, a: Int)
+    func c_read_2(n: &Node_2) -> Int
+    func c_write_2(n: &var Node_2, a: Int)
+    func c_read_3(n: &UnsafeConstPointer<Int8>?) -> Int
+    func c_write_3(n: &var UnsafeConstPointer<Int8>?, a: Int)
+    func c_read_4(n: UnsafePointer<UnsafeConstPointer<Int8>?>) -> Int
+    func c_write_4(n: UnsafePointer<UnsafeConstPointer<Int8>?>, a: Int)
+    func c_read_5(n: UnsafePointer<UnsafeConstPointer<Int8>?>) -> Int
+    func c_write_5(n: UnsafePointer<UnsafeConstPointer<Int8>?>, a: Int)
+    func c_list_6(a: Int) -> UnsafePointer<UnsafeConstPointer<Int8>?>
+    func c_read_7(n: UnsafePointer<Row_7>) -> Int
+    func c_write_7(n: UnsafePointer<Row_7>, a: Int)
+    func c_read_8(n: UnsafePointer<Outer_8>) -> Int
+    func c_write_8(n: UnsafePointer<Outer_8>, a: Int)
+    func c_read_9(n: UnsafePointer<(Int32, UnsafeConstPointer<Int8>?, Int)>) -> Int
+    func c_write_9(n: UnsafePointer<(Int32, UnsafeConstPointer<Int8>?, Int)>, a: Int)
+    func c_read_10(n: UnsafePointer<Node_10>) -> Int
+    func c_write_10(n: UnsafePointer<Node_10>, a: Int)
+    func c_read_11(n: UnsafePointer<UnsafeConstPointer<Int8>?>) -> Int
+    func c_write_11(n: UnsafePointer<UnsafeConstPointer<Int8>?>, a: Int)
+    func c_read_12(n: UnsafePointer<Form_12>) -> Int
+    func c_write_12(n: UnsafePointer<Form_12>, a: Int)
+    func c_read_13(n: UnsafePointer<Cell_13<UnsafeConstPointer<Int8>?>>) -> Int
+    func c_write_13(n: UnsafePointer<Cell_13<UnsafeConstPointer<Int8>?>>, a: Int)
+    func c_read_14(n: UnsafePointer<Slot_14<UnsafeConstPointer<Int8>>>) -> Int
+    func c_write_14(n: UnsafePointer<Slot_14<UnsafeConstPointer<Int8>>>, a: Int)
+    func c_read_15(n: UnsafePointer<UnsafeConstPointer<Int8>?>) -> Int
+    func c_write_15(n: UnsafePointer<UnsafeConstPointer<Int8>?>, a: Int)
+    func c_read_16(n: UnsafePointer<Node_16>) -> Int
+    func c_write_16(n: UnsafePointer<Node_16>, a: Int)
+    func c_call_17(f: FuncPointer<(UnsafePointer<Node_17>) unsafe sync -> Int>, a: Int) -> Int
+    func c_read_18(n: UnsafePointer<Node_18>) -> Int
+    func c_write_18(n: UnsafePointer<Node_18>, a: Int)
+    func c_read_19(n: UnsafePointer<UnsafeConstPointer<Int8>?>) -> Int
+    func c_write_19(n: UnsafePointer<UnsafeConstPointer<Int8>?>, a: Int)
+    func c_read_20(n: UnsafeConstPointer<Int8>?) -> Int
+    func c_give_20(a: Int) -> UnsafeConstPointer<Int8>?
+    func c_read_21(n: UnsafePointer<UnsafeConstPointer<Int8>??>) -> Int
+    func c_write_21(n: UnsafePointer<UnsafeConstPointer<Int8>??>, a: Int)
+}
+
+struct Node_1 { head: Int32, name: UnsafeConstPointer<Int8>?, next: Int }
+struct Node_2 { head: Int32, name: UnsafeConstPointer<Int8>?, next: Int }
+struct Row_7 { cells: [UnsafeConstPointer<Int8>?; 2], end: Int }
+struct Inner_8 { tag: UInt8, name: UnsafeConstPointer<Int8>? }
+struct Outer_8 { inner: Inner_8, end: Int }
+struct Node_10 { head: Int32, name: UnsafeConstPointer<Int8>?, next: Int }
+unsafe static var NODE_10: Node_10
+unsafe static var LIST_11: [UnsafeConstPointer<Int8>?; 3]
+enum Form_12 { case Empty, case Held(p: UnsafeConstPointer<Int8>?, n: Int) }
+struct Cell_13<T> { head: Int32, item: T, next: Int }
+struct Slot_14<T> { item: T?, next: Int }
+struct Node_16 { head: Int32, name: UnsafeConstPointer<Int8>?, next: Int }
+struct Node_17 { head: Int32, name: UnsafeConstPointer<Int8>?, next: Int }
+unsafe static var GOT_17: Int = -7
+func take_17(n: UnsafePointer<Node_17>) unsafe sync -> Int {
+ GOT_17 = if n.head == 7 && n.next == 42 { address(n.name) } else { -9 }
+ n.name = None
+ 1
+}
+struct Node_18 { head: Int32, name: UnsafeMutableInterior<UnsafeConstPointer<Int8>?>, next: Int }
+unsafe static var NAME_19: UnsafeConstPointer<Int8>?
+func out_1(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    var n = Node_1(head: 7, name: pv, next: 42)
+    let seen = c_read_1((&var n) as UnsafePointer<Node_1>)
+    return seen == a
+}
+
+func in_1(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    var n = Node_1(head: 0, name: pv, next: 0)
+    c_write_1((&var n) as UnsafePointer<Node_1>, a)
+    let got = address(n.name)
+    let rest = n.head == 7 && n.next == 42
+    return got == a && rest
+}
+
+func out_2(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    var n = Node_2(head: 7, name: pv, next: 42)
+    n.head = 7
+    let seen = c_read_2(&n)
+    return seen == a
+}
+
+func in_2(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    var n = Node_2(head: 0, name: pv, next: 0)
+    c_write_2(&var n, a)
+    let got = address(n.name)
+    let rest = n.head == 7 && n.next == 42
+    return got == a && rest
+}
+
+func out_3(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    let n: UnsafeConstPointer<Int8>? = pv
+    let seen = c_read_3(&n)
+    return seen == a
+}
+
+func in_3(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    var n: UnsafeConstPointer<Int8>? = pv
+    c_write_3(&var n, a)
+    let got = address(n)
+    let rest = true
+    return got == a && rest
+}
+
+func out_4(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    var n: UnsafeConstPointer<Int8>? = pv
+    let seen = c_read_4((&var n) as UnsafePointer<UnsafeConstPointer<Int8>?>)
+    return seen == a
+}
+
+func in_4(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    var n: UnsafeConstPointer<Int8>? = pv
+    c_write_4((&var n) as UnsafePointer<UnsafeConstPointer<Int8>?>, a)
+    let got = address(n)
+    let rest = true
+    return got == a && rest
+}
+
+func out_5(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    var n: [UnsafeConstPointer<Int8>?; 3] = [None, pv, None]
+    let seen = c_read_5((&var n) as UnsafePointer<UnsafeConstPointer<Int8>?>)
+    return seen == a
+}
+
+func in_5(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    var n: [UnsafeConstPointer<Int8>?; 3] = [None, None, None]
+    c_write_5((&var n) as UnsafePointer<UnsafeConstPointer<Int8>?>, a)
+    let got = address(n[1])
+    let rest = address(n[0]) == 64 && address(n[2]) == 0
+    return got == a && rest
+}
+
+func out_6(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    let seen = address(c_list_6(a)[1])
+    return seen == a
+}
+
+func in_6(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    let list = c_list_6(a)
+    var k = 0
+    while k < 8 && list[k].is_some() { k += 1 }
+    let got = address(list[1])
+    let rest = k == (if a == 0 { 1 } else { 3 })
+    return got == a && rest
+}
+
+func out_7(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    var n = Row_7(cells: [None, pv], end: 42)
+    let seen = c_read_7((&var n) as UnsafePointer<Row_7>)
+    return seen == a
+}
+
+func in_7(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    var n = Row_7(cells: [None, None], end: 0)
+    c_write_7((&var n) as UnsafePointer<Row_7>, a)
+    let got = address(n.cells[1])
+    let rest = n.end == 42 && n.cells[0].is_none()
+    return got == a && rest
+}
+
+func out_8(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    var n = Outer_8(inner: Inner_8(tag: 3, name: pv), end: 42)
+    let seen = c_read_8((&var n) as UnsafePointer<Outer_8>)
+    return seen == a
+}
+
+func in_8(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    var n = Outer_8(inner: Inner_8(tag: 0, name: None), end: 0)
+    c_write_8((&var n) as UnsafePointer<Outer_8>, a)
+    let got = address(n.inner.name)
+    let rest = n.end == 42 && n.inner.tag == 3
+    return got == a && rest
+}
+
+func out_9(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    var n: (Int32, UnsafeConstPointer<Int8>?, Int) = (7, pv, 42)
+    let seen = c_read_9((&var n) as UnsafePointer<(Int32, UnsafeConstPointer<Int8>?, Int)>)
+    return seen == a
+}
+
+func in_9(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    var n: (Int32, UnsafeConstPointer<Int8>?, Int) = (0, None, 0)
+    c_write_9((&var n) as UnsafePointer<(Int32, UnsafeConstPointer<Int8>?, Int)>, a)
+    let got = address(n.1)
+    let rest = n.0 == 7 && n.2 == 42
+    return got == a && rest
+}
+
+func out_10(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    let zero = true
+    NODE_10 = Node_10(head: 7, name: pv, next: 42)
+    let seen = if zero { c_read_10((&var NODE_10) as UnsafePointer<Node_10>) } else { -8 }
+    return seen == a
+}
+
+func in_10(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    c_write_10((&var NODE_10) as UnsafePointer<Node_10>, a)
+    let got = address(NODE_10.name)
+    let rest = NODE_10.head == 7 && NODE_10.next == 42
+    return got == a && rest
+}
+
+func out_11(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    LIST_11[1] = pv
+    let seen = c_read_11((&var LIST_11) as UnsafePointer<UnsafeConstPointer<Int8>?>)
+    return seen == a
+}
+
+func in_11(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    c_write_11((&var LIST_11) as UnsafePointer<UnsafeConstPointer<Int8>?>, a)
+    let got = address(LIST_11[1])
+    let rest = address(LIST_11[0]) == 64
+    return got == a && rest
+}
+
+func out_12(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    var n = Form_12.Held(p: pv, n: 42)
+    let seen = c_read_12((&var n) as UnsafePointer<Form_12>)
+    return seen == a
+}
+
+func in_12(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    var n = Form_12.Empty
+    c_write_12((&var n) as UnsafePointer<Form_12>, a)
+    var got = -7
+    var rest = false
+    match n {
+    case Held(p, k) -> { got = address(p); rest = k == 42 },
+    case Empty -> {}
+    }
+    return got == a && rest
+}
+
+func out_13(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    var n = Cell_13<UnsafeConstPointer<Int8>?>(head: 7, item: pv, next: 42)
+    let seen = c_read_13((&var n) as UnsafePointer<Cell_13<UnsafeConstPointer<Int8>?>>)
+    return seen == a
+}
+
+func in_13(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    var n = Cell_13<UnsafeConstPointer<Int8>?>(head: 0, item: None, next: 0)
+    c_write_13((&var n) as UnsafePointer<Cell_13<UnsafeConstPointer<Int8>?>>, a)
+    let got = address(n.item)
+    let rest = n.head == 7 && n.next == 42
+    return got == a && rest
+}
+
+func out_14(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    var n = Slot_14<UnsafeConstPointer<Int8>>(item: pv, next: 42)
+    let seen = c_read_14((&var n) as UnsafePointer<Slot_14<UnsafeConstPointer<Int8>>>)
+    return seen == a
+}
+
+func in_14(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    var n = Slot_14<UnsafeConstPointer<Int8>>(item: None, next: 0)
+    c_write_14((&var n) as UnsafePointer<Slot_14<UnsafeConstPointer<Int8>>>, a)
+    let got = address(n.item)
+    let rest = n.next == 42
+    return got == a && rest
+}
+
+func out_15(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    var v = Vector<UnsafeConstPointer<Int8>?>()
+    try! v.push(None)
+    try! v.push(pv)
+    try! v.push(None)
+    let seen = c_read_15((&var v[0]) as UnsafePointer<UnsafeConstPointer<Int8>?>)
+    return seen == a
+}
+
+func in_15(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    var v = Vector<UnsafeConstPointer<Int8>?>()
+    try! v.push(None)
+    try! v.push(None)
+    try! v.push(None)
+    c_write_15((&var v[0]) as UnsafePointer<UnsafeConstPointer<Int8>?>, a)
+    let got = address(v[1])
+    let rest = address(v[0]) == 64 && v[2].is_none()
+    return got == a && rest
+}
+
+func out_16(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    var b = try! Box.make(Node_16(head: 7, name: pv, next: 42))
+    let seen = c_read_16((&var b.value()) as UnsafePointer<Node_16>)
+    return seen == a
+}
+
+func in_16(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    var b = try! Box.make(Node_16(head: 0, name: None, next: 0))
+    c_write_16((&var b.value()) as UnsafePointer<Node_16>, a)
+    let got = address(b.value().name)
+    let rest = b.value().head == 7 && b.value().next == 42
+    return got == a && rest
+}
+
+func out_17(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    let cleared = c_call_17(take_17, a)
+    let seen = if cleared == 0 { GOT_17 } else { -8 }
+    return seen == a
+}
+
+func in_17(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    let _ = c_call_17(take_17, a)
+    let got = GOT_17
+    let rest = true
+    return got == a && rest
+}
+
+func out_18(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    var n = Node_18(head: 7, name: UnsafeMutableInterior(pv), next: 42)
+    let seen = c_read_18((&var n) as UnsafePointer<Node_18>)
+    return seen == a
+}
+
+func in_18(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    var n = Node_18(head: 0, name: UnsafeMutableInterior(pv), next: 0)
+    c_write_18((&var n) as UnsafePointer<Node_18>, a)
+    let got = address(*n.name.ptr())
+    let rest = n.head == 7 && n.next == 42
+    return got == a && rest
+}
+
+func out_19(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    NAME_19 = pv
+    let seen = c_read_19((&var NAME_19) as UnsafePointer<UnsafeConstPointer<Int8>?>)
+    return seen == a
+}
+
+func in_19(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    c_write_19((&var NAME_19) as UnsafePointer<UnsafeConstPointer<Int8>?>, a)
+    let got = address(NAME_19)
+    let rest = true
+    return got == a && rest
+}
+
+func out_20(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    let seen = c_read_20(pv)
+    return seen == a
+}
+
+func in_20(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    let got = address(c_give_20(a))
+    let rest = true
+    return got == a && rest
+}
+
+func out_21(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    let one: UnsafeConstPointer<Int8>? = pv
+    var n: UnsafeConstPointer<Int8>?? = one
+    let seen = c_read_21((&var n) as UnsafePointer<UnsafeConstPointer<Int8>??>)
+    return seen == a
+}
+
+func in_21(some: Bool) unsafe -> Bool {
+    let a = if some { 4096 } else { 0 }
+    let pv: UnsafeConstPointer<Int8>? = if some { 4096 as UnsafePointer<Int8> as UnsafeConstPointer<Int8> } else { None }
+    var n: UnsafeConstPointer<Int8>?? = None
+    c_write_21((&var n) as UnsafePointer<UnsafeConstPointer<Int8>??>, a)
+    let got = if let m = n { address(m) } else { -7 }
+    let rest = true
+    return got == a && rest
+}
+
+func main() unsafe {
+    print("a struct's field: {out_1(true)} {out_1(false)} {in_1(true)} {in_1(false)}")
+    print("the same through `&` and `&var`: {out_2(true)} {out_2(false)} {in_2(true)} {in_2(false)}")
+    print("the Optional alone, `&` and `&var`: {out_3(true)} {out_3(false)} {in_3(true)} {in_3(false)}")
+    print("a pointer to the Optional (`char **`): {out_4(true)} {out_4(false)} {in_4(true)} {in_4(false)}")
+    print("an array `[P?; 3]`: {out_5(true)} {out_5(false)} {in_5(true)} {in_5(false)}")
+    print("an array that C made, ended by NULL: {out_6(true)} {out_6(false)} {in_6(true)} {in_6(false)}")
+    print("an array field of a struct: {out_7(true)} {out_7(false)} {in_7(true)} {in_7(false)}")
+    print("a struct inside a struct: {out_8(true)} {out_8(false)} {in_8(true)} {in_8(false)}")
+    print("a tuple: {out_9(true)} {out_9(false)} {in_9(true)} {in_9(false)}")
+    print("a static struct that C writes: {out_10(true)} {out_10(false)} {in_10(true)} {in_10(false)}")
+    print("a static array of them: {out_11(true)} {out_11(false)} {in_11(true)} {in_11(false)}")
+    print("a payload of an enum: {out_12(true)} {out_12(false)} {in_12(true)} {in_12(false)}")
+    print("a generic struct `Cell<P?>`: {out_13(true)} {out_13(false)} {in_13(true)} {in_13(false)}")
+    print("a generic's field `T?`, T a pointer: {out_14(true)} {out_14(false)} {in_14(true)} {in_14(false)}")
+    print("a `Vector<P?>`'s elements: {out_15(true)} {out_15(false)} {in_15(true)} {in_15(false)}")
+    print("a `Box<Node>`'s value: {out_16(true)} {out_16(false)} {in_16(true)} {in_16(false)}")
+    print("behind a `FuncPointer` that C calls: {out_17(true)} {out_17(false)} {in_17(true)} {in_17(false)}")
+    print("`UnsafeMutableInterior<P?>`: {out_18(true)} {out_18(false)} {in_18(true)} {in_18(false)}")
+    print("a static that is the Optional itself: {out_19(true)} {out_19(false)} {in_19(true)} {in_19(false)}")
+    print("an `extern`'s parameter and result: {out_20(true)} {out_20(false)} {in_20(true)} {in_20(false)}")
+    print("nested, `P??`, as a flag and a pointer: {out_21(true)} {out_21(false)} {in_21(true)} {in_21(false)}")
+}

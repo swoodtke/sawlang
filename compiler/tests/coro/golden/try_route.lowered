@@ -1,4 +1,4 @@
-resume: try_route.main()  (frame size 168 align 8, pointer _14, context _15)
+resume: try_route.main()  (frame size 160 align 8, pointer _14, context _15)
     state 0: bb0
     state 1: bb2 drive std.taskgroup.Task.join() args Result<Int, try_route.Domain> at (*frame).[8]
     state 2: bb7 park thread
@@ -26,31 +26,31 @@ fn try_route.main() -> Void {
     }
 
     bb1: {
-        (*_14).[152: std.taskgroup.TaskGroup] = move _2;
-        _3 = ref(shared, (*_14).[152: std.taskgroup.TaskGroup]);
+        (*_14).[144: std.taskgroup.TaskGroup] = move _2;
+        _3 = ref(shared, (*_14).[144: std.taskgroup.TaskGroup]);
         _10 = spawn group try_route.suspending(n: Int) [] -> [return: bb8];
     }
 
     bb2: {
-        _5 = ref(shared, (*_14).[112: std.taskgroup.Task<Result<Int, try_route.Domain>>]);
-        (*_14).[72: &std.taskgroup.Task<Result<Int, try_route.Domain>>] = move _5;
+        _5 = ref(shared, (*_14).[104: std.taskgroup.Task<Result<Int, try_route.Domain>>]);
+        (*_14).[64: &std.taskgroup.Task<Result<Int, try_route.Domain>>] = move _5;
         (*_14).[0: Int] = const 1: Int;
         call std.taskgroup.Task.join() (owner std.taskgroup.Task<Result<Int, try_route.Domain>>) [] -> [return: bb11] suspends;
     }
 
     bb3: {
         drop(_6);
-        drop((*_14).[112: std.taskgroup.Task<Result<Int, try_route.Domain>>]);
+        drop((*_14).[104: std.taskgroup.Task<Result<Int, try_route.Domain>>]);
         goto -> bb5;
     }
 
     bb4: {
-        drop((*_14).[152: std.taskgroup.TaskGroup]);
+        drop((*_14).[144: std.taskgroup.TaskGroup]);
         return;
     }
 
     bb5: {
-        _7 = ref(shared, (*_14).[152: std.taskgroup.TaskGroup]);
+        _7 = ref(shared, (*_14).[144: std.taskgroup.TaskGroup]);
         _8 = call std.taskgroup.__saw_exec_teardown_park(group: &std.taskgroup.TaskGroup) [move _7] -> [return: bb6];
     }
 
@@ -70,10 +70,10 @@ fn try_route.main() -> Void {
 
     bb9: {
         (*_11).[0: Int] = const 0: Int;
-        (*_11).[56: Int] = const 3: Int;
+        (*_11).[48: Int] = const 3: Int;
         _12 = cast(move _3 as UnsafePointer<std.taskgroup.TaskGroup>);
         _13 = std.taskgroup.TaskProvenance::Group;
-        (*_14).[112: std.taskgroup.Task<Result<Int, try_route.Domain>>] = call std.taskgroup.Task.__saw_spawn(group: UnsafePointer<std.taskgroup.TaskGroup>, descriptor: UnsafePointer<std.taskgroup.FrameDescriptor>, frame: UnsafePointer<UInt8>, provenance: std.taskgroup.TaskProvenance) (owner std.taskgroup.Task<Result<Int, try_route.Domain>>) [copy _12, copy _10, copy _11, move _13] -> [return: bb2];
+        (*_14).[104: std.taskgroup.Task<Result<Int, try_route.Domain>>] = call std.taskgroup.Task.__saw_spawn(group: UnsafePointer<std.taskgroup.TaskGroup>, descriptor: UnsafePointer<std.taskgroup.FrameDescriptor>, frame: UnsafePointer<UInt8>, provenance: std.taskgroup.TaskProvenance) (owner std.taskgroup.Task<Result<Int, try_route.Domain>>) [copy _12, copy _10, copy _11, move _13] -> [return: bb2];
     }
 
     bb10: {
@@ -86,7 +86,7 @@ fn try_route.main() -> Void {
         goto -> bb10;
     }
 }
-resume: try_route.suspending(n: Int) task root  (frame size 72 align 8, pointer _6)
+resume: try_route.suspending(n: Int) task root  (frame size 64 align 8, pointer _6)
     state 0: bb0
     state 1: bb0 drive std.task.yield_now() at (*frame).[8]
     state 2: bb3 drive std.task.yield_now() at (*frame).[8]
@@ -105,7 +105,7 @@ fn try_route.suspending(n: Int) -> Result<Int, try_route.Domain> {
     }
 
     bb1: {
-        _3 = call try_route.small(n: Int) [copy (*_6).[56: Int]] -> [return: bb2];
+        _3 = call try_route.small(n: Int) [copy (*_6).[48: Int]] -> [return: bb2];
     }
 
     bb2: {
@@ -113,7 +113,7 @@ fn try_route.suspending(n: Int) -> Result<Int, try_route.Domain> {
     }
 
     bb3: {
-        (*_6).[64: Int] = copy (_3 as Ok).0;
+        (*_6).[56: Int] = copy (_3 as Ok).0;
         drop(_3);
         (*_6).[0: Int] = const 2: Int;
         call std.task.yield_now() [] -> [return: bb7] suspends;
@@ -127,7 +127,7 @@ fn try_route.suspending(n: Int) -> Result<Int, try_route.Domain> {
     }
 
     bb5: {
-        _5 = Result<Int, try_route.Domain>::Ok(copy (*_6).[64: Int]);
+        _5 = Result<Int, try_route.Domain>::Ok(copy (*_6).[56: Int]);
         (*_6).[8: Result<Int, try_route.Domain>] = move _5;
         return;
     }
@@ -142,7 +142,7 @@ fn try_route.suspending(n: Int) -> Result<Int, try_route.Domain> {
         goto -> bb5;
     }
 }
-resume: std.taskgroup.Task.join() args Result<Int, try_route.Domain>  (frame size 104 align 8, pointer _26, context _27)
+resume: std.taskgroup.Task.join() args Result<Int, try_route.Domain>  (frame size 96 align 8, pointer _26, context _27)
     state 0: bb0
     state 1: bb30 park ready
     state 2: bb22 park thread
@@ -178,8 +178,8 @@ fn std.taskgroup.Task.join() -> Result<Int, try_route.Domain> {
     let _28: Bool;
 
     bb0: {
-        (*_26).[56: Int] = const 128: Int;
-        _2 = ref(shared, (*(*_26).[64: &std.taskgroup.Task<Result<Int, try_route.Domain>>]));
+        (*_26).[48: Int] = const 128: Int;
+        _2 = ref(shared, (*(*_26).[56: &std.taskgroup.Task<Result<Int, try_route.Domain>>]));
         call std.taskgroup.Task.__join_check() (owner std.taskgroup.Task<Result<Int, try_route.Domain>>) [move _2] -> [return: bb1];
     }
 
@@ -188,7 +188,7 @@ fn std.taskgroup.Task.join() -> Result<Int, try_route.Domain> {
     }
 
     bb2: {
-        _24 = ref(shared, (*(*_26).[64: &std.taskgroup.Task<Result<Int, try_route.Domain>>]));
+        _24 = ref(shared, (*(*_26).[56: &std.taskgroup.Task<Result<Int, try_route.Domain>>]));
         _25 = call std.taskgroup.Task.__join_take() (owner std.taskgroup.Task<Result<Int, try_route.Domain>>) [move _24] -> [return: bb29];
     }
 
@@ -197,12 +197,12 @@ fn std.taskgroup.Task.join() -> Result<Int, try_route.Domain> {
     }
 
     bb4: {
-        _4 = ref(shared, (*(*_26).[64: &std.taskgroup.Task<Result<Int, try_route.Domain>>]));
+        _4 = ref(shared, (*(*_26).[56: &std.taskgroup.Task<Result<Int, try_route.Domain>>]));
         call std.taskgroup.Task.__join_wait() (owner std.taskgroup.Task<Result<Int, try_route.Domain>>) [move _4] -> [return: bb6];
     }
 
     bb5: {
-        _6 = ref(shared, (*(*_26).[64: &std.taskgroup.Task<Result<Int, try_route.Domain>>]));
+        _6 = ref(shared, (*(*_26).[56: &std.taskgroup.Task<Result<Int, try_route.Domain>>]));
         _7 = call std.taskgroup.Task.__join_pooled() (owner std.taskgroup.Task<Result<Int, try_route.Domain>>) [move _6] -> [return: bb7];
     }
 
@@ -211,12 +211,12 @@ fn std.taskgroup.Task.join() -> Result<Int, try_route.Domain> {
     }
 
     bb7: {
-        (*_26).[96: Bool] = move _7;
-        switch copy (*_26).[96: Bool] -> [true: bb9, false: bb10];
+        (*_26).[88: Bool] = move _7;
+        switch copy (*_26).[88: Bool] -> [true: bb9, false: bb10];
     }
 
     bb8: {
-        _12 = call std.taskgroup.join_word(at: UnsafePointer<std.taskgroup.GroupCore>, slot: Int, generation: Int) [copy (*(*_26).[64: &std.taskgroup.Task<Result<Int, try_route.Domain>>]).group, copy (*(*_26).[64: &std.taskgroup.Task<Result<Int, try_route.Domain>>]).slot, copy (*(*_26).[64: &std.taskgroup.Task<Result<Int, try_route.Domain>>]).generation] -> [return: bb13];
+        _12 = call std.taskgroup.join_word(at: UnsafePointer<std.taskgroup.GroupCore>, slot: Int, generation: Int) [copy (*(*_26).[56: &std.taskgroup.Task<Result<Int, try_route.Domain>>]).group, copy (*(*_26).[56: &std.taskgroup.Task<Result<Int, try_route.Domain>>]).slot, copy (*(*_26).[56: &std.taskgroup.Task<Result<Int, try_route.Domain>>]).generation] -> [return: bb13];
     }
 
     bb9: {
@@ -229,7 +229,7 @@ fn std.taskgroup.Task.join() -> Result<Int, try_route.Domain> {
 
     bb11: {
         _9 = ref(shared, static std.taskgroup.POOL_DRIVES);
-        (*_26).[72: Int] = call Atomic.fetch_add(value: T, order: std.atomic.MemoryOrder) (owner Atomic<Int>) [move _9, const 1: Int, move _8] -> [return: bb12];
+        (*_26).[64: Int] = call Atomic.fetch_add(value: T, order: std.atomic.MemoryOrder) (owner Atomic<Int>) [move _9, const 1: Int, move _8] -> [return: bb12];
     }
 
     bb12: {
@@ -237,17 +237,17 @@ fn std.taskgroup.Task.join() -> Result<Int, try_route.Domain> {
     }
 
     bb13: {
-        (*_26).[80: Int] = move _12;
+        (*_26).[72: Int] = move _12;
         goto -> bb14;
     }
 
     bb14: {
-        _14 = Ne(copy (*_26).[80: Int], const 0: Int);
+        _14 = Ne(copy (*_26).[72: Int], const 0: Int);
         switch move _14 -> [true: bb17, false: bb18];
     }
 
     bb15: {
-        switch copy (*_26).[96: Bool] -> [true: bb25, false: bb26];
+        switch copy (*_26).[88: Bool] -> [true: bb25, false: bb26];
     }
 
     bb16: {
@@ -255,8 +255,8 @@ fn std.taskgroup.Task.join() -> Result<Int, try_route.Domain> {
     }
 
     bb17: {
-        _15 = cast(copy (*_26).[80: Int] as UnsafePointer<Int>);
-        (*_26).[88: Int] = call builtin __saw_atomic_load_i64_seq_cst [move _15] -> [return: bb19];
+        _15 = cast(copy (*_26).[72: Int] as UnsafePointer<Int>);
+        (*_26).[80: Int] = call builtin __saw_atomic_load_i64_seq_cst [move _15] -> [return: bb19];
     }
 
     bb18: {
@@ -265,19 +265,19 @@ fn std.taskgroup.Task.join() -> Result<Int, try_route.Domain> {
     }
 
     bb19: {
-        _17 = Ge(copy (*_26).[88: Int], const 0: Int);
+        _17 = Ge(copy (*_26).[80: Int], const 0: Int);
         _13 = move _17;
         goto -> bb16;
     }
 
     bb20: {
-        (*_26).[56: Int] = SubWrapping(copy (*_26).[56: Int], const 1: Int);
-        _28 = Le(copy (*_26).[56: Int], const 0: Int);
+        (*_26).[48: Int] = SubWrapping(copy (*_26).[48: Int], const 1: Int);
+        _28 = Le(copy (*_26).[48: Int], const 0: Int);
         switch move _28 -> [true: bb30, false: bb21];
     }
 
     bb21: {
-        _18 = cast(copy (*_26).[80: Int] as UnsafePointer<Int>);
+        _18 = cast(copy (*_26).[72: Int] as UnsafePointer<Int>);
         _19 = call std.thread.thread_join_park(word: UnsafePointer<Int>) [move _18] -> [return: bb22];
     }
 
@@ -318,7 +318,7 @@ fn std.taskgroup.Task.join() -> Result<Int, try_route.Domain> {
     }
 
     bb30: {
-        (*_26).[56: Int] = const 128: Int;
+        (*_26).[48: Int] = const 128: Int;
         (*(*_27).park) = const 0: Int;
         call std.task.__saw_park_ready() [] -> [return: bb21] suspends;
     }

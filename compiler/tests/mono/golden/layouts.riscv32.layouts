@@ -39,9 +39,9 @@ UInt32: size 4 align 4 int
 UInt64: size 8 align 8 int
 UInt8: size 1 align 1 int
 UnsafePointer<Int8>: size 4 align 4 pointer
-UnsafePointer<Int8>?: size 8 align 4 optional tag 1, Some=1 @4, None=0
+UnsafePointer<Int8>?: size 4 align 4 pointer tag 0, Some=1 @0, None=0
 UnsafePointer<Int>: size 4 align 4 pointer
-UnsafePointer<Int>?: size 8 align 4 optional tag 1, Some=1 @4, None=0
+UnsafePointer<Int>?: size 4 align 4 pointer tag 0, Some=1 @0, None=0
 UnsafePointer<UInt8>: size 4 align 4 pointer
 Void: size 0 align 1 zero
 layouts.Code: size 2 align 2 int tag 2, Short=3, Long=40000
@@ -58,5 +58,5 @@ std.alloc.GlobalAllocator: size 0 align 1 record offsets
 std.atomic.LoadOrder: size 1 align 1 int tag 1, Relaxed=0, Acquire=1, SequentiallyConsistent=4
 std.atomic.MemoryOrder: size 1 align 1 int tag 1, Relaxed=0, Acquire=1, Release=2, AcquireRelease=3, SequentiallyConsistent=4
 std.stringbuilder.BuilderMark: size 1 align 1 int tag 1, Truncated=1, RawBytes=2
-std.stringbuilder.StringBuilder: size 20 align 4 record offsets 0 8 12 16 17
-std.vector.Vector<Int, std.alloc.GlobalAllocator>: size 16 align 4 record offsets 0 8 12
+std.stringbuilder.StringBuilder: size 16 align 4 record offsets 0 4 8 12 13
+std.vector.Vector<Int, std.alloc.GlobalAllocator>: size 12 align 4 record offsets 0 4 8

@@ -2429,6 +2429,23 @@ register at a fixed offset). Reserved `_pad` fields are the interim idiom for
 deliberate holes. It generalizes the design-46 register-block layout guarantee
 to all structs.
 
+An `Optional` of an `UnsafePointer<T>`, an `UnsafeConstPointer<T>` or a
+`FuncPointer<F>` is one word with that pointer's size and alignment, and `None`
+is the null address. So a struct with such a field has C's layout, a table of
+callbacks among them. A pointer to `any Trait` is two words and its Optional
+keeps a flag, as every other Optional does, and so does `P??`: its outer layer
+has to tell `None` from `Some(None)`.
+
+**`None` and a pointer that is 0 are the same word.** Nothing that reads the
+word can tell them apart, and nothing refuses a null: a null pointer put into an
+optional pointer reads as `None` from then on, whichever way it got there (an
+initializer, a field, a generic's `T?`, an assignment to the payload, a write
+through a `&var` to it, `FuncPointer.from_raw`). Write a pointer that may be 0 as
+an optional one, and a collection of them as `Vector<UnsafePointer<T>?>`. std
+moves and destroys a null element as it does any other, but what hands one out
+as an Optional answers `None`: `pop()`, `get()`, `Once.try_get`, and a map's
+`get`, `remove` and `insert`, which remove or replace the entry all the same.
+
 
 #### Header conformances
 
@@ -2998,6 +3015,14 @@ guard let present = maybe else {
     return
 }
 ```
+
+An Optional of a raw pointer or a `FuncPointer` is the pointer's own word, null
+for `None` (see the layout rule). A pointer that is 0 and `None` cannot be told
+apart there: `let p: UnsafePointer<Int8>? = 0 as UnsafePointer<Int8>` is `None`,
+and so is a `Vector<UnsafePointer<Int8>>`'s `pop()` of a null element. A
+collection of pointers that may be 0 is a `Vector<UnsafePointer<Int8>?>`, whose
+`pop()` is a `UnsafePointer<Int8>??` that tells `Some(None)` from `None`.
+
 
 **Nested optionals have two spellings, and they are one type.** The postfix `?`
 nests (`Int??`, `String???`) in every position a type is written — annotations,
@@ -16135,7 +16160,7 @@ Statics obey five rules, ratified in design 19:
      declaring module may build it. A part qualifies when it is:
 
      - a scalar, `Bool`, `Float` or raw pointer; an Optional, whose zero is
-       `None`; a payload-free enum, whose zero is its first case; a
+       `None` (for an optional pointer, the zero word as well); a payload-free enum, whose zero is its first case; a
        raw-backed enum with a case whose value is 0; or a tuple, a fixed
        array or an `Atomic` of qualifying parts;
      - a struct the declaring module could build field by field: it sees
@@ -20826,12 +20851,39 @@ struct CStruct {
 }
 ```
 
-An optional pointer, `UnsafePointer<T>?` or `UnsafeConstPointer<T>?`, crosses an
-`extern` as C's nullable pointer in both directions: `None` is NULL and
-`Some(p)` is `p`. So `malloc` above returns `None` when C returns NULL, and an
+An optional pointer, `UnsafePointer<T>?` or `UnsafeConstPointer<T>?`, is one
+word everywhere, in a struct as much as at an `extern`: `None` is NULL and
+`Some(p)` is `p`, in both directions, and a NULL that C hands back reads as
+`None`. So `malloc` above returns `None` when C returns NULL, and an
 `extern "C" func fflush(stream: UnsafePointer<Int8>?) -> Int32` called as
 `fflush(None)` passes NULL. No other optional has a C spelling, and neither does
-a pointer to `any Trait`, which is two words. An integer narrower than 32 bits
+a pointer to `any Trait`, which is two words. A struct that holds optional
+pointers and callbacks has C's layout, so C's table of operations, where a
+callback may be missing, is a Saw struct:
+
+```saw-fragment
+struct Operations {
+    start: FuncPointer<(Int) sync -> Int>?,
+    stop: FuncPointer<(Int) sync -> Int>?,
+    context: UnsafePointer<Int8>?,
+    version: Int
+}
+
+extern "C" {
+    func run_operations(table: UnsafePointer<Operations>, n: Int) -> Int
+}
+
+func begin(n: Int) sync -> Int { n + 1 }
+
+func run() unsafe -> Int {
+    var table = Operations(start: begin, stop: None, context: None, version: 3)
+    run_operations((&var table) as UnsafePointer<Operations>, 100)
+}
+```
+
+C declares it as `struct operations { long (*start)(long); long (*stop)(long);
+void *context; long version; }` and tests each pointer against NULL. A
+missing callback is the null word C tests for. An integer narrower than 32 bits
 crosses extended by its signedness wherever the target's C convention extends
 one, so C reads the value Saw passed. A parameter or result that is a by-value
 aggregate (a struct, tuple, tagged enum or `String`) or one of those other

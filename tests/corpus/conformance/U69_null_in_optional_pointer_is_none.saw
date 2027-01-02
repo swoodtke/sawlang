@@ -1,0 +1,73 @@
+// Conformance row U69 — a null put into an optional pointer reads as `None`
+//
+// In memory `None` of an optional pointer and a pointer that is 0 are the same
+// word, and nothing that reads the word tells them apart. Whichever way a
+// null gets into one, the Optional is `None` from then on: an initializer, a
+// field, a generic's `T?`, `o! = q`, a write through `if &var p = o`, a
+// `&var` handed to a function, a `FuncPointer` made from a null, a static
+// and a `match` (SL-1563).
+// EXPECT: success
+// EXPECT-OUTPUT:
+// let none
+// annotated none
+// field none
+// generic none
+// assigned none
+// if var none
+// call none
+// match none
+// function none
+// static none
+// nested some none
+// control some
+
+struct Node { name: UnsafePointer<Int8>?, next: Int }
+
+func nothing() unsafe -> UnsafePointer<Int8> { 0 as UnsafePointer<Int8> }
+
+func wrap<T>(x: T) -> T? { x }
+
+func set(p: &var UnsafePointer<Int8>) unsafe { p = nothing() }
+
+func state(what: String, o: UnsafePointer<Int8>?) unsafe {
+    print("{what} {if o.is_some() { "some" } else { "none" }}")
+}
+
+func verdict(o: UnsafePointer<Int8>?) unsafe -> String {
+    match o {
+        case Some(_) -> "some",
+        case None -> "none"
+    }
+}
+
+unsafe static var ZERO: UnsafePointer<Int8>? = None
+
+func main() unsafe {
+    let real = 16 as UnsafePointer<Int8>
+    let a = nothing()
+    let b: UnsafePointer<Int8>? = a
+    state("let", b)
+    state("annotated", nothing())
+    var n = Node(name: nothing(), next: 1)
+    state("field", n.name)
+    state("generic", wrap(nothing()))
+    n.name = real
+    n.name! = nothing()
+    state("assigned", n.name)
+    n.name = real
+    if &var p = n.name { p = nothing() }
+    state("if var", n.name)
+    n.name = real
+    set(&var n.name!)
+    state("call", n.name)
+    n.name = real
+    print("match {verdict(nothing())}")
+    let f = FuncPointer<(Int) sync -> Int>.from_raw(nothing() as UnsafePointer<UInt8>)
+    let held: FuncPointer<(Int) sync -> Int>? = f
+    print("function {if held.is_some() { "some" } else { "none" }}")
+    ZERO = nothing()
+    print("static {if ZERO.is_some() { "some" } else { "none" }}")
+    let outer: UnsafePointer<Int8>?? = b
+    print("nested {if outer.is_some() { "some" } else { "none" }} {if (outer!).is_some() { "some" } else { "none" }}")
+    state("control", real)
+}

@@ -558,14 +558,12 @@ extension LlEmitter {
             try! param.append("%p")
             try! param.append(j + 1)
             let name = param.build()
-            let nullable = sig.classes[j] == TargetCClass.NullablePointer
-            let v = if nullable { self.nullable_payload(&var mono, &var target, name, types[j]) } else { name }
             if j > 0 {
                 try! args.append(", ")
             }
             try! args.append(sig.spelled[j])
             try! args.append(" ")
-            try! args.append(v)
+            try! args.append(name)
             j = j + 1
         }
         self.declare_extern(&sig, sig.declared)
@@ -597,58 +595,19 @@ extension LlEmitter {
             } else {
                 try! tail.append("  ret void\n\}\n\n")
             }
-        } else if sig.result_class == TargetCClass.Direct {
+        } else {
             let v = self.assign(call.build())
             try! tail.append("  ret ")
             try! tail.append(sig.ret_type)
             try! tail.append(" ")
             try! tail.append(v)
             try! tail.append("\n\}\n\n")
-        } else {
-            // An optional pointer comes back nullable and is returned in
-            // memory, as an Optional is.
-            let v = self.assign(call.build())
-            var cmp = StringBuilder()
-            try! cmp.append("icmp ne ptr ")
-            try! cmp.append(v)
-            try! cmp.append(", null")
-            let present = self.assign(cmp.build())
-            let flag = self.to_bool(present)
-            self.store("i8", flag, "%ret")
-            let some = target.present_case(&var mono.dp.bc.mir.tc, rt)
-            let off = target.payload_offset(&var mono.dp.bc.mir.tc, rt, some.decl, 0)
-            let at = self.offset_addr("%ret", off)
-            self.store("ptr", v, at)
-            try! tail.append("  ret void\n\}\n\n")
         }
         try! text.append(self.allocas.build())
         try! text.append(self.body.build())
         try! text.append(tail.build())
         let defined = self.debug_artificial(&mono, text.build())
         try! self.defs.append(defined)
-    }
-
-    // The payload of the optional pointer of type `t` at address `addr`, or
-    // null when it is absent, as `c_argument` reads one.
-    func nullable_payload(&var self, mono: &var MonoProgram, target: &var Target, addr: String, t: Int) -> String {
-        let some = target.present_case(&var mono.dp.bc.mir.tc, t)
-        let off = target.payload_offset(&var mono.dp.bc.mir.tc, t, some.decl, 0)
-        let flag = self.load("i8", addr)
-        var test = StringBuilder()
-        try! test.append("icmp eq i8 ")
-        try! test.append(flag)
-        try! test.append(", ")
-        try! test.append(some.tag)
-        let present = self.assign(test.build())
-        let at = self.offset_addr(addr, off)
-        let payload = self.load("ptr", at)
-        var pick = StringBuilder()
-        try! pick.append("select i1 ")
-        try! pick.append(present)
-        try! pick.append(", ptr ")
-        try! pick.append(payload)
-        try! pick.append(", ptr null")
-        self.assign(pick.build())
     }
 
     // What `function_address` owed: each thunk defined once, under C's
@@ -837,8 +796,6 @@ extension LlEmitter {
         if result_class == TargetCClass.Direct {
             out.ret_type = ll_value_type(&rl)
             out.ret_extension = self.c_extension(&mono, &target, s.result, &rl)
-        } else if result_class == TargetCClass.NullablePointer {
-            out.ret_type = "ptr"
         } else if result_class == TargetCClass.Refused {
             // Unreachable from source: typecheck refuses the declaration first (`extern.c-abi`).
             self.refuse_aggregate(&var mono, node, "an extern result", s.result)
@@ -894,24 +851,9 @@ extension LlEmitter {
         self.refuse_here(&var mono, node, msg.build())
     }
 
-    // THE C ARGUMENT FUNNEL: operand `o`, of type `t`, as a C call passes it
-    // by its class `passing`: a scalar as itself, and an optional pointer as
-    // its payload when present and null when not. The payload is read either
-    // way and discarded by the select when absent, so no branch is needed.
-    // ENTRY POINTS:
-    //     extern_call
-    func c_argument(&var self, mono: &var MonoProgram, target: &var Target, o: Int, t: Int, passing: TargetCClass,
-                    node: Int) -> String {
-        if passing != TargetCClass.NullablePointer {
-            return self.operand_value(&var mono, &var target, o, node)
-        }
-        let addr = self.operand_addr(&var mono, &var target, o, t, node)
-        self.nullable_payload(&var mono, &var target, addr, t)
-    }
-
     // An extern call by the C convention (`c_class`): scalars direct, with a
-    // narrow integer extended as the target's C does, and an optional
-    // pointer as a nullable one in either direction; anything else refused.
+    // narrow integer extended as the target's C does, an optional pointer as
+    // its one word; anything else refused.
     // A variadic extern's extra arguments pass by C's default promotions, an
     // integer narrower than 32 bits widened to `i32` by its signedness, and
     // the call names the callee's function type, as LLVM requires of a
@@ -924,7 +866,6 @@ extension LlEmitter {
         }
         let name = sig.name
         let variadic = sig.variadic
-        let result_class = sig.result_class
         let ret_type = sig.ret_type
         var types = StringBuilder()
         try! types.append(sig.types)
@@ -938,7 +879,7 @@ extension LlEmitter {
             }
             let o = mono.dp.bc.mir.lists[info.arg_first + k]
             let at = mono.dp.bc.mir.operands[o].ty
-            let v = self.c_argument(&var mono, &var target, o, at, sig.classes[k], node)
+            let v = self.operand_value(&var mono, &var target, o, node)
             try! args.append(sig.spelled[k])
             try! args.append(" ")
             try! args.append(v)
@@ -959,15 +900,12 @@ extension LlEmitter {
                     self.refuse_aggregate(&var mono, node, "a variadic argument", at)
                     return
                 }
-                var ty = "ptr"
-                var v = self.c_argument(&var mono, &var target, o, at, passing, node)
-                if passing == TargetCClass.Direct {
-                    let al = self.lay(&var mono, &var target, at)
-                    ty = ll_value_type(&al)
-                    if al.kind == TargetKind.Int && al.bits < 32 {
-                        v = self.int_convert(v, al.bits, 32, self.signed_type(&mono, at))
-                        ty = "i32"
-                    }
+                var v = self.operand_value(&var mono, &var target, o, node)
+                let al = self.lay(&var mono, &var target, at)
+                var ty = ll_value_type(&al)
+                if al.kind == TargetKind.Int && al.bits < 32 {
+                    v = self.int_convert(v, al.bits, 32, self.signed_type(&mono, at))
+                    ty = "i32"
                 }
                 if k > 0 {
                     try! args.append(", ")
@@ -1007,21 +945,7 @@ extension LlEmitter {
             return
         }
         let dest = self.place_addr(&var mono, &var target, info.dest, node)
-        if result_class == TargetCClass.Direct {
-            self.store(ret_type, v, dest)
-            return
-        }
-        var cmp = StringBuilder()
-        try! cmp.append("icmp ne ptr ")
-        try! cmp.append(v)
-        try! cmp.append(", null")
-        let present = self.assign(cmp.build())
-        let flag = self.to_bool(present)
-        self.store("i8", flag, dest)
-        let some = target.present_case(&var mono.dp.bc.mir.tc, sig.result)
-        let off = target.payload_offset(&var mono.dp.bc.mir.tc, sig.result, some.decl, 0)
-        let at = self.offset_addr(dest, off)
-        self.store("ptr", v, at)
+        self.store(ret_type, v, dest)
     }
 }
 
@@ -1304,22 +1228,8 @@ extension LlEmitter {
         if not sig.ok {
             return move sig
         }
-        var nullable = sig.result_class == TargetCClass.NullablePointer
-        var k = 0
-        while k < sig.classes.len() {
-            if sig.classes[k] == TargetCClass.NullablePointer {
-                nullable = true
-            }
-            k = k + 1
-        }
         if sig.variadic {
             self.refuse_here(&var mono, node, "an offload of a variadic extern is not built yet")
-            sig.ok = false
-        } else if nullable {
-            // Typecheck refuses an optional pointer in a `blocking` signature
-            // first (`extern.offload-c-abi`), so no source program reaches
-            // this refusal; it stands for a signature that gets past it.
-            self.refuse_here(&var mono, node, "an offload of an extern that passes or returns an optional pointer is not built yet")
             sig.ok = false
         }
         move sig
@@ -2633,12 +2543,7 @@ extension LlEmitter {
         var args = Vector<String>()
         try! args.push(ll_spelled("ptr", block))
         try! args.push(ll_spelled(word, status))
-        let handed = self.call_item_direct(&var mono, &var target, site.started, &args, dest, node)
-        if handed.len() > 0 {
-            let result = self.item_result(&mono, site.started)
-            let rl = self.lay_at(&var mono, &var target, result, node)
-            self.store(ll_value_type(&rl), handed, dest)
-        }
+        let _ = self.call_item_direct(&var mono, &var target, site.started, &args, dest, node)
     }
 
     // Frees thread environment `env`, of layout `el`, whose captures were

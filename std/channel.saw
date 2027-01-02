@@ -102,6 +102,14 @@ struct ChannelNode<T> {
     value: T
 }
 
+// What `take` found: a message, or the empty queue of an open channel, or of
+// a closed and drained one. It is no `T?`, whose `None` is a null pointer.
+enum Taken<T> {
+    case Message(value: T),
+    case Empty,
+    case Drained
+}
+
 /// Why a channel operation could not be carried out.
 ///
 /// `Empty` is reported by `try_receive` when nothing is queued yet.
@@ -239,15 +247,11 @@ extension Channel<T: Send> {
     ///
     /// Never suspends; `receive()` is the spelling that waits.
     public func try_receive(&self) unsafe -> Result<T, ChannelError> {
-        var drained = false
-        let got = self.take(&var drained)
-        if drained {
-            return ChannelError.Closed
+        match self.take() {
+            case Message(v) -> { return move v },
+            case Drained -> { return ChannelError.Closed },
+            case Empty -> { return ChannelError.Empty }
         }
-        guard let message = move got else {
-            return ChannelError.Empty
-        }
-        return move message
     }
 
     /// Waits for the next message.
@@ -276,12 +280,10 @@ extension Channel<T: Send> {
         // The cancel check comes first on every pass, ahead of the queue
         // read, so a consumer that is stopping takes no further message.
         while not cancelled() {
-            var drained = false
-            if let v = self.take(&var drained) {
-                return move v
-            }
-            if drained {
-                return ChannelError.Closed
+            match self.take() {
+                case Message(v) -> { return move v },
+                case Drained -> { return ChannelError.Closed },
+                case Empty -> {}
             }
             __saw_park_channel(self.park_word())
         }
@@ -289,16 +291,14 @@ extension Channel<T: Send> {
     }
 
     public func receive(&self) blocking -> Result<T, ChannelError> {
-        var drained = false
-        var got = self.take(&var drained)
-        while got.is_none() && not drained {
+        while {
+            match self.take() {
+                case Message(v) -> { return move v },
+                case Drained -> { return ChannelError.Closed },
+                case Empty -> {}
+            }
             try self.wait_ready()
-            got = self.take(&var drained)
         }
-        guard let v = move got else {
-            return ChannelError.Closed
-        }
-        move v
     }
 
     /// Waits for the next message, for up to `timeout`.
@@ -335,12 +335,10 @@ extension Channel<T: Send> {
             // The clock is read ahead of the queue, so a message sent before the
             // deadline is found by the last look.
             let late = __saw_exec_deadline_passed(deadline)
-            var drained = false
-            if let v = self.take(&var drained) {
-                return Timed<T>.Value(value: move v)
-            }
-            if drained {
-                return ChannelError.Closed
+            match self.take() {
+                case Message(v) -> { return Timed<T>.Value(value: move v) },
+                case Drained -> { return ChannelError.Closed },
+                case Empty -> {}
             }
             if late {
                 return Timed<T>.TimedOut
@@ -354,12 +352,10 @@ extension Channel<T: Send> {
         let deadline = __saw_exec_timer_deadline(timeout.as_nanos())
         while {
             let late = __saw_exec_deadline_passed(deadline)
-            var drained = false
-            if let v = self.take(&var drained) {
-                return Timed<T>.Value(value: move v)
-            }
-            if drained {
-                return ChannelError.Closed
+            match self.take() {
+                case Message(v) -> { return Timed<T>.Value(value: move v) },
+                case Drained -> { return ChannelError.Closed },
+                case Empty -> {}
             }
             if late {
                 return Timed<T>.TimedOut
@@ -488,16 +484,17 @@ extension Channel<T: Send> {
         __saw_exec_channel_park((&var block[0].ready) as UnsafePointer<Int>)
     }
 
-    // The head message, or `None` when the queue is empty. `drained` is set
-    // when the queue is empty and closed, read under the same lock as the
-    // emptiness, so a racing `send` or `close` cannot make the two disagree.
-    func take(&self, drained: &var Bool) unsafe -> T? {
+    // The head message, or what the empty queue is: open or closed and
+    // drained, read under the same lock as the emptiness, so a racing `send`
+    // or `close` cannot make the two disagree. The message is not made a `T?`,
+    // whose `None` a null pointer would be.
+    func take(&self) unsafe -> Taken<T> {
         let block = self.block
         self.lock_queue()
         if block[0].count == 0 {
-            drained = block[0].closed
+            let closed = block[0].closed
             self.unlock_queue()
-            return None
+            return if closed { Taken<T>.Drained } else { Taken<T>.Empty }
         }
         let node = block[0].head
         let at = (&var node[0].value) as UnsafePointer<T>
@@ -509,7 +506,7 @@ extension Channel<T: Send> {
         self.publish_ready()
         self.unlock_queue()
         free_node(node)
-        move value
+        Taken<T>.Message(value: move value)
     }
 
     // Links `v` at the tail. A closed channel and a refused node leave the

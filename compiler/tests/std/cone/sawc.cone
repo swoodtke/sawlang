@@ -1,6 +1,6 @@
 # The cone of compiler/driver/src/main.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 701 declarations in 30 modules
+# 703 declarations in 30 modules
 
 std.alloc: 9
   extern __saw_rt_alloc
@@ -327,7 +327,7 @@ std.json: 49
   struct JsonReader
   struct JsonWriter
 
-std.map: 29
+std.map: 30
   enum MapSlot
   func is_occupied
   func is_tombstone
@@ -351,6 +351,7 @@ std.map: 29
   method Map.rehash
   method Map.rehash_target
   method Map.release_table
+  method Map.replace
   method Map.slot_kind
   method Map.table
   method Map.take_slot
@@ -718,7 +719,7 @@ std.utf8: 5
   func utf8_error_offset
   func utf8_sequence_width
 
-std.vector: 43
+std.vector: 44
   func greater_at
   func insertion_sort
   func merge_sort
@@ -738,6 +739,7 @@ std.vector: 43
   method Vector.copy
   method Vector.copy_elements
   method Vector.deinit
+  method Vector.drop_last
   method Vector.get
   method Vector.grow_target
   method Vector.index_of

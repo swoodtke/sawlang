@@ -60,6 +60,14 @@ func address() unsafe -> UnsafePointer<Int> {
 }
 ```
 
+- **An optional pointer is one word, and `None` is the null address.**
+  `UnsafePointer<T>?`, `UnsafeConstPointer<T>?` and `FuncPointer<F>?` hold the
+  pointer's own word everywhere (a struct, an array, a static, C's table of
+  callbacks), so a pointer that is 0 and `None` are the same bytes and nothing
+  tells them apart. Nothing refuses a null put in: it reads as `None`. `pop()`,
+  `get()` and `Map.get` of a null element of a `Vector<UnsafePointer<T>>` answer
+  `None`, and a generic `T?` of one does too. Write
+  `Vector<UnsafePointer<T>?>` for elements that may be 0. `P??` keeps a flag.
 - A pointer to one value is `*p`, and a field or method of it is `p.x` and
   `p.sum()`; `p[i]` is for a pointer to several. `*p`, `p.x` and `p[0]` name the
   same place. `sawc lint` reports `(*p).x` and, for a pointer the function uses as
@@ -116,7 +124,7 @@ func main() {
 - Mark an `extern` `safe` only when every argument its signature admits is
   sound. The word goes in the effect slot.
 - An `extern` signature holds integers, `Bool`, `Float`, enums with a backing,
-  `FuncPointer` and raw pointers (an Optional one is a nullable pointer), and
+  `FuncPointer` and raw pointers (an Optional one is the same word, null for `None`), and
   returns those, `Void` or `Never`. A `blocking` one takes only integers, `Float`
   and pointers, none Optional. Pass a struct by pointer. Its layout is C's:
   declaration order, natural alignment.

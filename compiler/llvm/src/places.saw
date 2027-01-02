@@ -185,8 +185,21 @@ extension LlEmitter {
     public func tag_of(&var self, mono: &var MonoProgram, target: &var Target, addr: String, t: Int,
                        node: Int) -> String {
         let l = self.lay_at(&var mono, &var target, t, node)
+        if l.shape == TargetShape.Nullable {
+            let p = self.load("ptr", addr)
+            let present = self.not_null(p)
+            // Through a byte, as a stored tag widens, the one `i64` a 32-bit
+            // target's module may hold.
+            let byte = self.to_bool(present)
+            return self.assign("zext i8 {byte} to i64")
+        }
         let raw = self.load(ll_tag_type(&l), addr)
         self.tag_word(raw, &l)
+    }
+
+    // An `i1`, whether pointer `p` is an address.
+    public func not_null(&var self, p: String) -> String {
+        self.assign("icmp ne ptr {p}, null")
     }
 
     // Tag value `raw`, of layout `l`'s tag type, widened to i64 as every
@@ -586,6 +599,9 @@ extension LlEmitter {
             },
             case Case -> {
                 let c = target.case_of(&var mono.dp.bc.mir.tc, t, v.decl)
+                if l.shape == TargetShape.Nullable && c.count == 0 && c.decl >= 0 {
+                    return ll_word_constant(l.size, 0)
+                }
                 if c.decl < 0 || l.tag_bytes <= 0 {
                     self.refuse_here(&var mono, node, "a static holding a case of this type is not built yet")
                     return LlConstant(ty: "", value: "", zero: true, ok: false)

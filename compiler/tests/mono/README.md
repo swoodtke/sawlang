@@ -354,6 +354,7 @@ shares the runtime ABI with sawc:
 | `Void`, `Never` | zero-sized |
 | a struct, a tuple | members in declaration order, each at its alignment |
 | `Optional<T>` | a one-byte flag (`Some` 1, `None` 0), then `T` at its alignment |
+| `Optional<P>`, `P` a one-word `UnsafePointer<T>`, `UnsafeConstPointer<T>` or `FuncPointer<F>` | `P`'s word, null for `None` (`Target.nullable_payload`); a pointer that is 0 and `None` are the same word |
 | a raw-backed enum | its backing integer, each case's tag the value it states, read unsigned at the backing's width (`int tag N` in the table) |
 | any other enum, `Result` included | an `Int32` tag (the case's ordinal), then each case's payload as a record from one offset, the largest payload alignment |
 | a function value | its code pointer, then its environment pointer |
@@ -365,8 +366,8 @@ and a type that contains itself inline are unsupported, and the backend
 refuses a program reaching one.
 
 **The C convention for `extern` calls** is the target's too: a scalar or a
-pointer passes and returns directly, an `UnsafePointer<T>?` result is a
-nullable pointer (null is `None`), and an aggregate by value is refused.
+pointer passes and returns directly, an optional pointer is the same one word
+(null is `None`), and an aggregate by value is refused.
 
 ## Rules
 

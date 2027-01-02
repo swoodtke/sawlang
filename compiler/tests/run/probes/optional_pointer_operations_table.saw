@@ -1,0 +1,43 @@
+// probe: stated
+// about: a table of operations as C libraries take them, two callbacks of which one may be missing, a context that may be missing and a version: Saw fills it and C calls through it, skipping the missing callback, and C's own table is read by Saw, where a missing callback is `None` (SL-1563)
+// speeds: -O0 -O2
+// c helper: optional_pointer_operations_table.c
+// leaks: none
+// prints: both 101102
+// prints: one 101000
+// prints: none 0
+// prints: c's table 20 -1 false 3
+// prints: written back true
+struct Operations {
+    start: FuncPointer<(Int) sync -> Int>?,
+    stop: FuncPointer<(Int) sync -> Int>?,
+    context: UnsafePointer<Int8>?,
+    version: Int
+}
+
+func begin(n: Int) sync -> Int { n + 1 }
+func finish(n: Int) sync -> Int { n + 2 }
+
+extern "C" {
+    func probe_run(table: UnsafePointer<Operations>, n: Int) -> Int
+    func probe_table() -> UnsafePointer<Operations>
+    func probe_context(table: UnsafePointer<Operations>) -> Int
+}
+
+func main() unsafe {
+    var both = Operations(start: begin, stop: finish, context: None, version: 3)
+    var one = Operations(start: begin, stop: None, context: 4096 as UnsafePointer<Int8>, version: 3)
+    var neither = Operations(start: None, stop: None, context: None, version: 3)
+    print("both {probe_run((&var both) as UnsafePointer<Operations>, 100)}")
+    print("one {probe_run((&var one) as UnsafePointer<Operations>, 100)}")
+    print("none {probe_run((&var neither) as UnsafePointer<Operations>, 100)}")
+    let table = probe_table()
+    let started = if let f = table.start { f(10) } else { -1 }
+    let stopped = if let f = table.stop { f(10) } else { -1 }
+    print("c's table {started} {stopped} {table.context.is_some()} {table.version}")
+    one.stop = finish
+    one.context = None
+    let ran = probe_run((&var one) as UnsafePointer<Operations>, 100)
+    let context = probe_context((&var one) as UnsafePointer<Operations>)
+    print("written back {ran == 101102 && context == 0}")
+}

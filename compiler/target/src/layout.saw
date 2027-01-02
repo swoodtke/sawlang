@@ -4,9 +4,10 @@
 // backend. The rules are Stage 0's, which shares the runtime ABI with sawc:
 // primitives at their natural size, references and raw pointers one word, a
 // pointer to an erased `any Trait` two (the value's address, then its
-// vtable's), structs and tuples in declaration order with natural alignment, `Optional`
-// as a one-byte flag before its payload, a raw-backed enum as its backing
-// integer, every other enum (`Result` included) as an `Int32` tag before its
+// vtable's), structs and tuples in declaration order with natural alignment, an
+// `Optional` of a one-word pointer as that word, null for `None`, every other
+// `Optional` as a one-byte flag before its payload, a raw-backed enum as its
+// backing integer, every other enum (`Result` included) as an `Int32` tag before its
 // cases' payloads overlaid, and a function value as a code pointer beside an
 // environment pointer.
 
@@ -32,13 +33,14 @@ public enum TargetKind {
 
 // How a memory type's parts are found: members at offsets (a struct, a
 // tuple, a slice), cases under a tag (an enum), a payload under a presence
-// flag (`Optional`), a closure's code, environment and release, or array
-// elements.
+// flag (`Optional`), a payload whose null is the absent case (`Optional` of a
+// pointer), a closure's code, environment and release, or array elements.
 public enum TargetShape {
     case Scalar,
     case Record,
     case Enum,
     case Flagged,
+    case Nullable,
     case Closure,
     case Array
 }
@@ -81,9 +83,6 @@ public enum TargetCClass {
     case Direct,
     // No value: `Void` or `Never` returned.
     case Nothing,
-    // `UnsafePointer<T>?` or `UnsafeConstPointer<T>?`, passed or returned as
-    // C's nullable pointer: null is `None`, and any other address `Some`.
-    case NullablePointer,
     // Not in the slice: an aggregate by value.
     case Refused
 }
@@ -1086,6 +1085,9 @@ extension Target {
         if not self.sized(&pl) {
             return pl
         }
+        if self.nullable_payload(&tc, payload, &pl) {
+            return self.nullable(&tc, d, &pl)
+        }
         let cases = target_enum_cases(&tc, d)
         let base = self.wide_aligned(1, pl.align) ?? -1
         if base < 0 {
@@ -1093,6 +1095,40 @@ extension Target {
         }
         var l = self.laid_cases(&var tc, t, &cases, 1, base, pl.align)
         l.shape = TargetShape.Flagged
+        l
+    }
+
+    // THE NULLABLE FUNNEL: whether an Optional of payload type `payload`, laid
+    // out as `pl`, is that pointer's one word with null for `None`, as C has
+    // it. A pointer to `any Trait` is two words, and a reference, which no
+    // program stores, keeps its flag.
+    // ENTRY POINTS:
+    //     flagged
+    func nullable_payload(&self, tc: &TcProgram, payload: Int, pl: &TargetLayout) -> Bool {
+        let d = tc.nominal_decl(payload)
+        if d < 0 || pl.kind != TargetKind.Pointer {
+            return false
+        }
+        d == tc.known.unsafe_pointer || d == tc.known.unsafe_const_pointer || d == tc.known.func_pointer
+    }
+
+    // Optional declaration `d` over the pointer laid out as `pl`: the pointer's
+    // own layout, its payload at 0.
+    func nullable(&var self, tc: &TcProgram, d: Int, pl: &TargetLayout) -> TargetLayout {
+        let cases = target_enum_cases(&tc, d)
+        var l = TargetLayout(kind: TargetKind.Pointer, bytes: pl.size)
+        l.shape = TargetShape.Nullable
+        l.first = self.cases.len()
+        l.count = cases.len()
+        var k = 0
+        while k < cases.len() {
+            let held = tc.sigs[cases[k]].param_count
+            try! self.cases.push(TargetCase(decl: cases[k], tag: held, first: self.offsets.len(), count: held))
+            if held > 0 {
+                try! self.offsets.push(0)
+            }
+            k = k + 1
+        }
         l
     }
 
@@ -1176,7 +1212,7 @@ extension Target {
     // Case `decl` of enum or Optional type `t`, or one with decl -1.
     public func case_of(&var self, tc: &var TcProgram, t: Int, decl: Int) -> TargetCase {
         let l = self.layout(&var tc, t)
-        let tagged = l.shape == TargetShape.Enum || l.shape == TargetShape.Flagged
+        let tagged = l.shape == TargetShape.Enum || l.shape == TargetShape.Flagged || l.shape == TargetShape.Nullable
         if tagged {
             var k = 0
             while k < l.count {
@@ -1210,7 +1246,7 @@ extension Target {
     // decl -1.
     public func present_case(&var self, tc: &var TcProgram, t: Int) -> TargetCase {
         let l = self.layout(&var tc, t)
-        if l.shape == TargetShape.Flagged {
+        if l.shape == TargetShape.Flagged || l.shape == TargetShape.Nullable {
             var k = 0
             while k < l.count {
                 let c = self.cases[l.first + k]
@@ -1295,10 +1331,9 @@ extension Target {
 
     // THE C-CONVENTION FUNNEL: how a value of type `t` crosses the C
     // convention of an `extern` as a parameter (`result` false) or a
-    // result. An optional raw pointer is C's nullable pointer either way,
-    // which holds only while its payload is one machine pointer: a pointer
-    // to `any Trait` is two words, and is refused with every other
-    // aggregate. Typecheck refuses the same set at the declaration
+    // result. An optional pointer is one word as C's nullable pointer is
+    // (`nullable_payload`), so it crosses as itself; a pointer to `any Trait`
+    // is two, and is refused with every other aggregate. Typecheck refuses the same set at the declaration
     // (`extern_crosses`, compiler/typecheck/src/effects.saw); the two change together.
     // ENTRY POINTS:
     //     extern_signature
@@ -1313,14 +1348,6 @@ extension Target {
         }
         if l.kind == TargetKind.Int || l.kind == TargetKind.Float || l.kind == TargetKind.Pointer {
             return TargetCClass.Direct
-        }
-        if tc.is_optional(t) {
-            let payload = tc.types.arg(t, 0)
-            let d = tc.nominal_decl(payload)
-            let raw = d >= 0 && (d == tc.known.unsafe_pointer || d == tc.known.unsafe_const_pointer)
-            if raw && self.layout(&var tc, payload).kind == TargetKind.Pointer {
-                return TargetCClass.NullablePointer
-            }
         }
         TargetCClass.Refused
     }
@@ -1360,7 +1387,7 @@ extension Target {
                 try! out.append(self.offsets[l.first + k])
                 k = k + 1
             }
-        } else if l.shape == TargetShape.Enum || l.shape == TargetShape.Flagged {
+        } else if l.shape == TargetShape.Enum || l.shape == TargetShape.Flagged || l.shape == TargetShape.Nullable {
             try! out.append(" tag ")
             try! out.append(l.tag_bytes)
             var k = 0
@@ -1399,6 +1426,7 @@ func target_kind_name(kind: TargetKind, shape: TargetShape) -> String {
                 case Record -> "record",
                 case Enum -> "enum",
                 case Flagged -> "optional",
+                case Nullable -> "optional",
                 case Closure -> "closure",
                 case Array -> "array",
                 case Scalar -> "memory"

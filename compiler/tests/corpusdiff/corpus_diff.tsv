@@ -567,6 +567,10 @@ conformance/U64_static_initializer_closure_unsafe.saw	pass	judged by its own dir
 conformance/U65_contained_closure_extern.saw	pass	judged by its own directives	unsafe.undeclared: `release` is not declared `unsafe`, but its body names the unsafe extern `close` at 20:25: write `unsafe` after its parameter list, or declare the extern `safe` if it is sound for e
 conformance/U66_static_initializer_closure_extern.saw	pass	judged by its own directives	unsafe.static-closure: this closure names the unsafe extern `close` at 15:61, and it stands in a static's initializer, so its own type must say `unsafe`: write `unsafe` in the function type the static
 conformance/U67_static_initializer_closure_says_unsafe.saw	pass	judged by its own directives	-
+conformance/U68_optional_pointer_is_one_word.saw	pass	judged by its own directives	-
+conformance/U69_null_in_optional_pointer_is_none.saw	pass	judged by its own directives	-
+conformance/U70_null_element_stays_one.saw	pass	judged by its own directives	-
+conformance/U71_write_of_null_through_payload_is_none.saw	pass	judged by its own directives	-
 conformance/V04_move_out_of_ref.saw	pass	judged by its own directives	transfer.move-from-borrow: cannot move out of `x`: it is a reference, which borrows storage its caller owns and ends; read or borrow it instead, or give the owner a move-out (`take()` on an optional,
 conformance/V100_bounded_copy_at_the_auto_tier_retains.saw	pass	judged by its own directives	-
 conformance/V101_copy_family_carries_the_tier.saw	pass	judged by its own directives	-

@@ -1,0 +1,43 @@
+// probe: stated
+// about: an `unsafe static var` that is an optional pointer, a struct holding one and an array of them start as `None` with no initializer, take a value and go back to `None`, for a raw pointer and a `FuncPointer` (SL-1563)
+// speeds: -O0 -O2
+// leaks: none
+// prints: pointer true true
+// prints: set 64 true
+// prints: cleared true
+// prints: explicit none true
+// prints: function true
+// prints: called 42 false
+// prints: struct true true 0
+// prints: array true false true
+struct Hooks {
+    run: FuncPointer<(Int) sync -> Int>?,
+    data: UnsafePointer<Int8>?,
+    version: Int
+}
+
+unsafe static var NAME: UnsafePointer<Int8>?
+unsafe static var EXPLICIT: UnsafePointer<Int8>? = None
+unsafe static var CALL: FuncPointer<(Int) sync -> Int>?
+unsafe static var HOOKS: Hooks
+unsafe static var TABLE: [UnsafePointer<Int8>?; 3]
+
+func doubled(n: Int) sync -> Int { n * 2 }
+
+func main() unsafe {
+    print("pointer {NAME.is_none()} {EXPLICIT.is_none()}")
+    NAME = 64 as UnsafePointer<Int8>
+    print("set {NAME! as Int} {NAME.is_some()}")
+    NAME = None
+    print("cleared {NAME.is_none()}")
+    EXPLICIT = None
+    print("explicit none {EXPLICIT.is_none()}")
+    print("function {CALL.is_none()}")
+    CALL = doubled
+    let called = if let f = CALL { f(21) } else { -1 }
+    CALL = None
+    print("called {called} {CALL.is_some()}")
+    print("struct {HOOKS.run.is_none()} {HOOKS.data.is_none()} {HOOKS.version}")
+    TABLE[1] = 16 as UnsafePointer<Int8>
+    print("array {TABLE[0].is_none()} {TABLE[1].is_none()} {TABLE[2].is_none()}")
+}

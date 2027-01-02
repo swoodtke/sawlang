@@ -167,10 +167,7 @@ extension LlEmitter {
             self.argument(&var mono, &var target, o, t, &var args, node)
             k = k + 1
             let status = self.slot(sl.size, sl.align)
-            let v = self.call_item_direct(&var mono, &var target, inserts, &args, status, node)
-            if ll_is_scalar(&sl) {
-                self.store(ll_value_type(&sl), v, status)
-            }
+            let _ = self.call_item_direct(&var mono, &var target, inserts, &args, status, node)
             self.force_ok(&var mono, &var target, status, status_type, "collection literal", node)
         }
     }

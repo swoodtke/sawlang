@@ -22,7 +22,7 @@ Result<erased_downcast.Circle, std.box.Box<any erased_downcast.Shape, std.alloc.
 String: size 8 align 8 record offsets 0
 UInt8: size 1 align 1 int
 UnsafePointer<Int8>: size 8 align 8 pointer
-UnsafePointer<Int8>?: size 16 align 8 optional tag 1, Some=1 @8, None=0
+UnsafePointer<Int8>?: size 8 align 8 pointer tag 0, Some=1 @0, None=0
 UnsafePointer<Int>: size 8 align 8 pointer
 UnsafePointer<UInt8>: size 8 align 8 pointer
 Void: size 0 align 1 zero

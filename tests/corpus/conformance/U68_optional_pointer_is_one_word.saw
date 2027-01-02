@@ -1,0 +1,95 @@
+// Conformance row U68 — an optional pointer is one word, null for `None`
+//
+// An optional `UnsafePointer`, `UnsafeConstPointer` or `FuncPointer` in a
+// struct, an array, a nested struct, a tuple, an enum's payload and a generic
+// holds the pointer's own word, so a struct with one has C's layout. Each
+// value is written through its fields and read back as words, and written as
+// words and read through its fields. No C is needed: `UnsafePointer<Int>`
+// reads the words. Two of them are equal when both are `None` or both the same
+// address. A pointer to `any Trait` is two words, and its Optional keeps a flag
+// (SL-1563).
+// EXPECT: success
+// EXPECT-OUTPUT:
+// sizes 1 1 1 3 16
+// node 7 64 42
+// node none 0
+// node back 128 true
+// row 0 4096 42
+// nested 3 256 42
+// tuple 7 512 42
+// array 0 64 0
+// form 1 1024 42
+// cell 7 2048 42
+// table 1000 0 3
+// equal true false false true true
+// dynamic 3
+
+struct Node { head: Int32, name: UnsafePointer<Int8>?, next: Int }
+struct Row { cells: [UnsafePointer<Int8>?; 2], end: Int }
+struct Inner { tag: UInt8, name: UnsafeConstPointer<Int8>? }
+struct Outer { inner: Inner, end: Int }
+struct Cell<T> { head: Int32, item: T?, next: Int }
+struct Operations {
+    start: FuncPointer<(Int) sync -> Int>?,
+    stop: FuncPointer<(Int) sync -> Int>?,
+    version: Int
+}
+enum Form { case Empty, case Held(p: UnsafePointer<Int8>?, n: Int) }
+
+trait Counted { func count(&self) -> Int }
+
+func same<T: Equatable>(a: T?, b: T?) -> Bool { a == b }
+
+func thousand(n: Int) sync -> Int { n * 1000 }
+
+func address(p: UnsafePointer<Int8>?) unsafe -> Int { if let q = p { q as Int } else { 0 } }
+
+func words<T>(value: &var T) unsafe -> UnsafePointer<Int> { (&var value) as UnsafePointer<T> as Int as UnsafePointer<Int> }
+
+func main() unsafe {
+    let word = sizeof<Int>()
+    print("sizes {sizeof<UnsafePointer<Int8>?>() / word} {sizeof<UnsafeConstPointer<Int8>?>() / word} {sizeof<FuncPointer<(Int) sync -> Int>?>() / word} {sizeof<Node>() / word} {sizeof<UnsafePointer<Int8>??>()}")
+
+    var node = Node(head: 7, name: 64 as UnsafePointer<Int8>, next: 42)
+    let n = words(&var node)
+    print("node {node.head} {n[1]} {n[2]}")
+    node.name = None
+    print("node none {n[1]}")
+    n[1] = 128
+    print("node back {address(node.name)} {node.name.is_some()}")
+
+    var row = Row(cells: [None, 4096 as UnsafePointer<Int8>], end: 42)
+    let r = words(&var row)
+    print("row {r[0]} {r[1]} {r[2]}")
+
+    var outer = Outer(inner: Inner(tag: 3, name: 256 as UnsafePointer<Int8> as UnsafeConstPointer<Int8>), end: 42)
+    let o = words(&var outer)
+    print("nested {outer.inner.tag} {o[1]} {o[2]}")
+
+    var tuple: (Int32, UnsafePointer<Int8>?, Int) = (7, 512 as UnsafePointer<Int8>, 42)
+    let t = words(&var tuple)
+    print("tuple {tuple.0} {t[1]} {t[2]}")
+
+    var array: [UnsafePointer<Int8>?; 3] = [None, 64 as UnsafePointer<Int8>, None]
+    let a = words(&var array)
+    print("array {a[0]} {a[1]} {a[2]}")
+
+    var form = Form.Held(p: 1024 as UnsafePointer<Int8>, n: 42)
+    let f = words(&var form)
+    print("form {f[0] & 0xff} {f[1]} {f[2]}")
+
+    var cell = Cell<UnsafePointer<Int8>>(head: 7, item: 2048 as UnsafePointer<Int8>, next: 42)
+    let c = words(&var cell)
+    print("cell {cell.head} {c[1]} {c[2]}")
+
+    var table = Operations(start: thousand, stop: None, version: 3)
+    let w = words(&var table)
+    let run = if let g = table.start { g(1) } else { -1 }
+    print("table {run} {w[1]} {w[2]}")
+
+    let here: UnsafePointer<Int8>? = 64 as UnsafePointer<Int8>
+    let there: UnsafePointer<Int8>? = 128 as UnsafePointer<Int8>
+    let nowhere: UnsafePointer<Int8>? = None
+    print("equal {here == here} {here == there} {here == nowhere} {nowhere == nowhere} {same(here, here)}")
+    print("dynamic {sizeof<UnsafePointer<any Counted>?>() / word}")
+}

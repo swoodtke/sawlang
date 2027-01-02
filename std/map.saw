@@ -94,12 +94,19 @@ extension Map<K, V, A: Allocator = GlobalAllocator> {
     /// key allocates nothing, and the stored key is replaced by `key`. `key`
     /// and `value` are consumed either way.
     public func insert(&var self, key: K, value: V) unsafe -> Result<V?, AllocError> {
+        value_of(try self.replace(move key, move value))
+    }
+
+    // `insert`, giving the slot that held the entry it replaces, or an Empty
+    // one. `[]=` drops that slot and makes no `V?`, whose `None` a null
+    // pointer would be.
+    func replace(&var self, key: K, value: V) unsafe -> Result<MapSlot<K, V>, AllocError> {
         let found = self.bucket_of(&key)
         if found >= 0 {
             let buf = self.table()
             let old = move buf[found]
             buf[found] = MapSlot<K, V>.Occupied(entry: (key: move key, value: move value))
-            return value_of(move old)
+            return move old
         }
         if (self.used + 1) * 4 > self.capacity * 3 {
             let target = self.rehash_target()
@@ -117,7 +124,7 @@ extension Map<K, V, A: Allocator = GlobalAllocator> {
         }
         buf[b] = MapSlot<K, V>.Occupied(entry: (key: move key, value: move value))
         self.live = self.live + 1
-        return None
+        MapSlot<K, V>.Empty
     }
 
     /// Removes the entry for `key` and returns its value, or `None` when no
@@ -193,7 +200,7 @@ extension Map<K, V, A: Allocator = GlobalAllocator> {
     /// Panics if a new key needs a larger table and `A` refuses, since a
     /// setitem has no error channel; `insert` is the spelling that reports.
     public func []=(&var self, key: K, value: V) unsafe {
-        match self.insert(move key, move value) {
+        match self.replace(move key, move value) {
             case Ok(_) -> {},
             case Err(e) -> { panic("Map.[]=: {}", e) }
         }

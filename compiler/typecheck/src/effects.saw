@@ -1796,7 +1796,7 @@ extension TcProgram {
 
     // The payload of optional `t` when C sees it as the nullable form of that
     // payload, one machine pointer with `None` the null address, else -1.
-    // `Target.c_class`'s `NullablePointer` is the rule this mirrors.
+    // `Target.nullable_payload` is the layout rule this mirrors.
     func nullable_pointer_payload(&self, t: Int) -> Int {
         if self.nominal_decl(t) != self.known.optional {
             return -1

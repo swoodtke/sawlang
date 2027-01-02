@@ -18,8 +18,8 @@ import sawtypecheck.types.{TcKind}
 
 extension LlEmitter {
     // A call of item `item` with `args` already spelled, `TYPE VALUE` each, a
-    // memory result written through `sret` at `dest`; returns a scalar
-    // result's SSA name, or "".
+    // result left at `dest` when that is not empty, as a memory result must
+    // have it; returns a scalar result's SSA name, or "".
     public func call_item_direct(&var self, mono: &var MonoProgram, target: &var Target, item: Int,
                                  args: &Vector<String>, dest: String, node: Int) -> String {
         let body = mono.items[item].body
@@ -52,7 +52,11 @@ extension LlEmitter {
         }
         try! call.append(")")
         if ll_is_scalar(&ret) {
-            return self.assign(call.build())
+            let v = self.assign(call.build())
+            if dest.len() > 0 {
+                self.store(ll_value_type(&ret), v, dest)
+            }
+            return v
         }
         self.put(call.build())
         ""
@@ -179,13 +183,10 @@ extension LlEmitter {
             self.refuse_here(&var mono, node, "the builder role's buffer field has no layout")
             return scratch
         }
-        let flag = self.load("i8", self.offset_addr(sb, field))
-        let address = self.load("ptr", self.offset_addr(sb, field + payload))
-        var some = StringBuilder()
-        try! some.append("icmp ne i8 ")
-        try! some.append(flag)
-        try! some.append(", 0")
-        let has = self.assign(some.build())
+        let at = self.offset_addr(sb, field)
+        let tag = self.tag_of(&var mono, &var target, at, held, node)
+        let address = self.load("ptr", self.offset_addr(at, payload))
+        let has = self.assign("icmp ne i64 {tag}, 0")
         var pick = StringBuilder()
         try! pick.append("select i1 ")
         try! pick.append(has)

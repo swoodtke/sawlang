@@ -25,7 +25,8 @@ extension Set<T, A: Allocator = GlobalAllocator> {
     public init(from: Vector<T, A>) -> Result<Set<T, A>, AllocError> {
         var source = move from
         var out = Set<T, A>()
-        while let e = source.pop() {
+        while source.len() > 0 {
+            let e = source.remove(at: source.len() - 1)
             let _ = try out.insert(move e)
         }
         return move out

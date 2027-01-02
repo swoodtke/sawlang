@@ -1,0 +1,119 @@
+// Conformance row U70 — a null pointer that is an element stays one
+//
+// A `Vector`, `Set` or `Map` of raw pointers may hold a null. What std does
+// inside itself with an element never makes an Optional of it, so a null is
+// not read as `None` there: indexing, `for`, `find`, `first`, `last`, `[]=`
+// over a null value, `clear`, `truncate`, `remove(at:)`, `swap_out`, `Set`
+// built from a `Vector`, a `Channel` message of a function pointer and `Map.insert`'s old value. What a caller sees of
+// an element that IS made into an Optional (`pop`, `get`, `Map.get`) is `None`
+// for a null: write `Vector<UnsafePointer<T>?>` for elements that may be
+// absent (SL-1563).
+// EXPECT: success
+// EXPECT-OUTPUT:
+// index 16 0 32 3
+// for 3 1 3
+// find true true
+// ends true true
+// map 2 32 0
+// set 3
+// channel 16 0 32 closed
+// truncate 1
+// clear 0
+// remove 0 2
+// swap_out 0 64 3
+// pop none
+// get none
+// map get none
+// optional elements true true true
+
+import std.channel.{Channel}
+
+func nothing() unsafe -> UnsafePointer<Int8> { 0 as UnsafePointer<Int8> }
+
+func filled() unsafe -> Vector<UnsafePointer<Int8>> {
+    var v = Vector<UnsafePointer<Int8>>()
+    try! v.push(16 as UnsafePointer<Int8>)
+    try! v.push(nothing())
+    try! v.push(32 as UnsafePointer<Int8>)
+    move v
+}
+
+func named(o: Bool) -> String { if o { "some" } else { "none" } }
+
+func main() unsafe {
+    var v = filled()
+    print("index {v[0] as Int} {v[1] as Int} {v[2] as Int} {v.len()}")
+
+    var seen = 0
+    var zeros = 0
+    var ends = 0
+    for p in v {
+        seen += 1
+        if (p as Int) == 0 { zeros += 1 }
+        ends = seen
+    }
+    print("for {seen} {zeros} {ends}")
+
+    let found = if let p = v.find(1) { (p as Int) == 0 } else { false }
+    print("find {v.find(1).is_some()} {found}")
+    let first = if let p = v.first() { (p as Int) == 16 } else { false }
+    let end = if let p = v.last() { (p as Int) == 32 } else { false }
+    print("ends {first} {end}")
+
+    var m: Map<Int, UnsafePointer<Int8>> = {1: 16 as UnsafePointer<Int8>}
+    m[2] = nothing()
+    m[2] = 64 as UnsafePointer<Int8>
+    m[2] = nothing()
+    m[1] = 32 as UnsafePointer<Int8>
+    print("map {m.len()} {m[1] as Int} {m[2] as Int}")
+
+    let source = filled()
+    let s = try! Set<UnsafePointer<Int8>>(from: move source)
+    print("set {s.len()}")
+
+    let queue = try! Channel<FuncPointer<(Int) sync -> Int>>()
+    try! queue.send(FuncPointer<(Int) sync -> Int>.from_raw(16 as UnsafePointer<UInt8>))
+    try! queue.send(FuncPointer<(Int) sync -> Int>.from_raw(nothing() as UnsafePointer<UInt8>))
+    try! queue.send(FuncPointer<(Int) sync -> Int>.from_raw(32 as UnsafePointer<UInt8>))
+    try! queue.close()
+    var messages = ""
+    var open = true
+    while open {
+        match queue.receive() {
+            case Ok(f) -> { messages = "{messages}{f.address() as Int} " },
+            case Err(_) -> { open = false }
+        }
+    }
+    print("channel {messages}closed")
+
+    v.truncate(to: 1)
+    print("truncate {v.len()}")
+    var full = filled()
+    full.clear()
+    print("clear {full.len()}")
+
+    var w = filled()
+    let gone = w.remove(at: 1)
+    print("remove {gone as Int} {w.len()}")
+    var x = filled()
+    let old = x.swap_out(1, 64 as UnsafePointer<Int8>)
+    print("swap_out {old as Int} {x[1] as Int} {x.len()}")
+
+    var y = filled()
+    let top = y.pop()
+    let middle = y.pop()
+    print("pop {named(middle.is_some())}")
+    let third = filled()
+    print("get {named(third.get(1).is_some())}")
+    m[3] = nothing()
+    print("map get {named(m.get(3).is_some())}")
+
+    var z = Vector<UnsafePointer<Int8>?>()
+    try! z.push(16 as UnsafePointer<Int8>)
+    try! z.push(None)
+    try! z.push(32 as UnsafePointer<Int8>)
+    let a = z.pop().is_some()
+    let b = z.pop().is_some()
+    let c = z.pop().is_some()
+    print("optional elements {a} {b} {c}")
+}
