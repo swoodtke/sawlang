@@ -1,0 +1,13 @@
+// refuses: consumes.move at 12:6
+// a moved pointer that stands behind another: `*pp` is the pointer, so it is the one to bind
+// message: bind `*pp` to a name, `let pointer = ...`, and spell the transfer, `(move *pointer).finish(...)`
+
+struct Big: NoCopy { items: Vector<Int>, n: Int }
+
+extension Big {
+    func finish(&var self) consumes -> Int { self.n }
+}
+
+func end(pp: UnsafePointer<UnsafePointer<Big>>) unsafe -> Int {
+    (move *pp).finish()
+}

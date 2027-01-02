@@ -1,0 +1,14 @@
+// refuses: consumes.move at 14:63
+// flags: --std-root std
+// a builtin consuming method through a pointer: `(move p).take<T>()` moves the pointer, not the box
+// message: spell the transfer, `(move *p).take<Code>(...)`
+
+struct Code {
+    n: Int
+}
+
+extension Code: Error {
+    func format(&self, into: &var StringBuilder) { try! into.append("code") }
+}
+
+func code(p: UnsafePointer<Box<any Error>>) unsafe -> Bool { (move p).take<Code>().is_ok() }

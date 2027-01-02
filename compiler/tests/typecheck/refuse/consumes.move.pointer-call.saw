@@ -1,0 +1,18 @@
+// refuses: consumes.move at 14:5
+// a pointer a call returns is no temporary pointee: the pointer is bound to a name first
+// message: bind `make()` to a name, `let pointer = ...`, and spell the transfer, `(move *pointer).finish(...)`
+
+struct Big: NoCopy { items: Vector<Int>, n: Int }
+
+extension Big {
+    func finish(&var self) consumes -> Int { self.n }
+}
+
+func make() unsafe -> UnsafePointer<Big> { 0 as UnsafePointer<Big> }
+
+func end() unsafe -> Int {
+    make().finish()
+}
+
+func main() {
+}

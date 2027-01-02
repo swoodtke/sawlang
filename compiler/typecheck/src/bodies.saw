@@ -18009,6 +18009,15 @@ extension TcProgram {
     //     receive
     //     downcast_call
     func receive_consumed(&var self, receiver: Int, name: String) {
+        let spelled = self.has_alt(receiver, Alt.Expr_Move_Place)
+        let dotted = self.dotted_pointer(receiver)
+        // A `?.` hop over an optional pointer reaches the pointee, whose
+        // transfer is spelled on the pointer the payload binds.
+        if dotted && self.reads_payload(receiver) {
+            self.set_use(receiver, TcUse.Copy)
+            self.refuse_optional_pointee(receiver, name)
+            return
+        }
         // A `?.` hop reads its payload in place, so only a temporary's
         // payload is the hop's to give (spec, Optionals).
         if self.reads_payload(receiver) && self.expr_place[receiver] {
@@ -18016,9 +18025,7 @@ extension TcProgram {
             self.refuse_chain_consume(receiver, name)
             return
         }
-        let spelled = self.has_alt(receiver, Alt.Expr_Move_Place)
-        let dotted = self.dotted_pointer(receiver)
-        if (dotted || (self.expr_place[receiver] && self.expr_use[receiver] == TcUse.Unused)) && not spelled {
+        if dotted || (self.expr_place[receiver] && self.expr_use[receiver] == TcUse.Unused && not spelled) {
             // Both ends of a consuming call are marked: at every Copy
             // tier the transfer is spelled at the call.
             self.set_use(receiver, TcUse.Copy)
@@ -22189,32 +22196,49 @@ extension TcProgram {
         self.refuse(e, "transfer.implicit-copy", msg.build())
     }
 
-    // The pointer name `p` that receiver `e` reads through, for `p.m()` or
-    // `(*p).m()` where `p` is a name or `self` that `move *p` can spell; -1
-    // when `e` is no pointee or its pointer is another kind of expression.
+    // The pointer expression that receiver `e` reads through, for `p.m()`,
+    // `(*p).m()` and `(move p).m()`; -1 when `e` is no pointee. A `move` of
+    // the pointer names the pointer, a copy, and ends nothing of the pointee.
     func pointee_receiver(&self, e: Int) -> Int {
         let at = self.unparen(e)
-        var pointer = -1
-        if self.has_alt(at, Alt.Expr_Deref) {
-            pointer = self.unparen(self.res.first_node_child(at))
-        } else if self.dotted_pointer(at) {
-            pointer = at
+        if self.dotted_pointer(at) {
+            // The pointer may itself stand behind one: `*pp` is the pointer
+            // of `(*pp).m()` over a pointer to a pointer.
+            return if self.has_alt(at, Alt.Expr_Move_Place) { self.unparen(self.res.first_node_child(at)) } else { at }
         }
-        if pointer >= 0 && (self.has_alt(pointer, Alt.Expr_Name) || self.has_alt(pointer, Alt.Expr_NameRef) || self.has_alt(pointer, Alt.Expr_Self)) {
-            return pointer
+        if self.has_alt(at, Alt.Expr_Deref) { self.unparen(self.res.first_node_child(at)) } else { -1 }
+    }
+
+    // What the advice to spell a pointee's transfer begins with where the
+    // pointer of type `t`, or the one in Optional `t`, is read-only: nothing
+    // is moved out through that one, so `move *p` alone would be refused too.
+    func writable_pointer_advice(&self, t: Int) -> String {
+        let p = if t >= 0 && self.is_optional(t) { self.arg_of(t, 0) } else { t }
+        if p < 0 || self.nominal_decl(p) != self.known.unsafe_const_pointer {
+            return ""
         }
-        -1
+        "take an `UnsafePointer`, which comes from a writable reference, `&var x`, since nothing is moved out through a read-only one, and "
     }
 
     // A bare call of a `consumes` method on a place (spec, `consumes`: "Both
-    // ends are marked").
+    // ends are marked"), and one through a pointer, whose transfer names the
+    // pointee, `(move *p)`, moved pointer or not.
     func refuse_bare_consume(&var self, receiver: Int, name: String) {
         let m = self.current
         let pointer = self.pointee_receiver(receiver)
         if pointer >= 0 {
+            let dotted = self.dotted_pointer(self.unparen(receiver))
+            let first = self.writable_pointer_advice(self.expr_types[if dotted { self.unparen(receiver) } else { pointer }])
             let written = self.text(m, pointer)
+            if self.has_alt(pointer, Alt.Expr_Name) || self.has_alt(pointer, Alt.Expr_NameRef) || self.has_alt(pointer, Alt.Expr_Self) {
+                self.refuse(receiver, "consumes.move",
+                            "`{name}` consumes its receiver, and a pointer's pointee is not moved whole by a call through it: {first}spell the transfer, `(move *{written}).{name}(...)`")
+                return
+            }
+            let quoted = self.res.quoted_source(m, pointer)
+            let bound = if quoted.len() > 0 { "`{quoted}`" } else { "the pointer" }
             self.refuse(receiver, "consumes.move",
-                        "`{name}` consumes its receiver, and a pointer's pointee is not moved whole by a call through it: spell the transfer, `(move *{written}).{name}(...)`")
+                        "`{name}` consumes its receiver, and a pointer's pointee is not moved whole by a call through it: {first}bind {bound} to a name, `let pointer = ...`, and spell the transfer, `(move *pointer).{name}(...)`")
             return
         }
         if not self.owns_binding(self.unparen(receiver)) {
@@ -22225,6 +22249,20 @@ extension TcProgram {
         let written = self.text(m, receiver)
         self.refuse(receiver, "consumes.move",
                     "`{name}` consumes its receiver, so the transfer is spelled at the call: write `(move {written}).{name}(...)`; a temporary receiver needs no `move`")
+    }
+
+    // A `consumes` method called through a `?.` hop over an optional pointer,
+    // `base`: the method reaches the pointee, which `move *x` transfers.
+    func refuse_optional_pointee(&var self, base: Int, name: String) {
+        var at = self.unparen(base)
+        if self.has_alt(at, Alt.Expr_Move_Place) {
+            at = self.unparen(self.res.first_node_child(at))
+        }
+        let written = self.res.quoted_source(self.current, at)
+        let source = if written.len() > 0 { written } else { "the optional" }
+        let first = self.writable_pointer_advice(self.expr_types[self.unparen(base)])
+        self.refuse(base, "consumes.move",
+                    "`{name}` consumes its receiver, and a pointer's pointee is not moved whole by a call through it: {first}bind the pointer, as `if let x = {source} \{ (move *x).{name}(...) \}`, and spell the transfer on what it points to")
     }
 
     // A `consumes` method called through a `?.` hop whose base is a place,

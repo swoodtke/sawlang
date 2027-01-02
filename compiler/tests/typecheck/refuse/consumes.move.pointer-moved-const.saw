@@ -1,0 +1,17 @@
+// refuses: consumes.move at 13:6
+// a moved read-only pointer is refused as the bare call is, and the advice is not one that is refused next
+// message: take an `UnsafePointer`, which comes from a writable reference, `&var x`
+// message: spell the transfer, `(move *p).finish(...)`
+
+struct Big: NoCopy { items: Vector<Int>, n: Int }
+
+extension Big {
+    func finish(&var self) consumes -> Int { self.n }
+}
+
+func end(p: UnsafeConstPointer<Big>) unsafe -> Int {
+    (move p).finish()
+}
+
+func main() {
+}

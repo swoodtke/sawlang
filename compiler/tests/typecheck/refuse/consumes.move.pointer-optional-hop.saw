@@ -1,0 +1,16 @@
+// refuses: consumes.move at 12:5
+// a `?.` hop over an optional pointer reaches the pointee, and names the bound pointer's transfer
+// message: bind the pointer, as `if let x = q { (move *x).finish(...) }`
+
+struct Big: NoCopy { items: Vector<Int>, n: Int }
+
+extension Big {
+    func finish(&var self) consumes -> Int { self.n }
+}
+
+func end(q: UnsafePointer<Big>?) unsafe -> Int {
+    q?.finish() ?? 0
+}
+
+func main() {
+}

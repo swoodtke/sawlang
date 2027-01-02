@@ -22324,7 +22324,9 @@ p?.count = 0                    // writes where the optional pointer is present
   `mutability.read-only-pointer`, whether the pointer is a place or a value
   such as `(p + 1)`.
 - A `consumes` method called through a dot is refused, as through a reference
-  (`consumes.move`), and the message spells `(move *p).finish()`.
+  (`consumes.move`), and the message spells `(move *p).finish()`. The transfer
+  names the pointee: `(move p).finish()` moves the pointer, a copy, and is
+  refused in the same words, as is `q?.finish()` over an optional pointer.
 - An extension of `UnsafePointer` or `UnsafeConstPointer` that adds a method
   with a receiver is `extension.pointer-method` (a `static` method and an `init`
   are called on the type, and stay); one that adds a conformance is accepted, and

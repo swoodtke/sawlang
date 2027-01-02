@@ -1,0 +1,14 @@
+// refuses: consumes.move at 13:5
+// a `?.` hop over an optional read-only pointer: nothing is moved out through what it binds
+// message: take an `UnsafePointer`, which comes from a writable reference, `&var x`
+// message: bind the pointer, as `if let x = q { (move *x).finish(...) }`
+
+struct Big: NoCopy { items: Vector<Int>, n: Int }
+
+extension Big {
+    func finish(&var self) consumes -> Int { self.n }
+}
+
+func end(q: UnsafeConstPointer<Big>?) unsafe -> Int {
+    q?.finish() ?? 0
+}

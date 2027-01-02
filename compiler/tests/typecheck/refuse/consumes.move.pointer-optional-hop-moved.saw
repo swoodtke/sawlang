@@ -1,0 +1,16 @@
+// refuses: consumes.move at 12:6
+// a moved optional pointer is a copy of the pointer: the hop still reaches the pointee
+// message: bind the pointer, as `if let x = q { (move *x).finish(...) }`
+
+struct Big: NoCopy { items: Vector<Int>, n: Int }
+
+extension Big {
+    func finish(&var self) consumes -> Int { self.n }
+}
+
+func end(q: UnsafePointer<Big>?) unsafe -> Int {
+    (move q)?.finish() ?? 0
+}
+
+func main() {
+}

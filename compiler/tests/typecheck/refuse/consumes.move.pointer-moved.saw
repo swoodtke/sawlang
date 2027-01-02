@@ -1,0 +1,16 @@
+// refuses: consumes.move at 12:6
+// a `move` of the pointer is a copy of the pointer: the transfer is spelled on the pointee
+// message: spell the transfer, `(move *p).finish(...)`
+
+struct Big: NoCopy { items: Vector<Int>, n: Int }
+
+extension Big {
+    func finish(&var self) consumes -> Int { self.n }
+}
+
+func end(p: UnsafePointer<Big>) unsafe -> Int {
+    (move p).finish()
+}
+
+func main() {
+}
