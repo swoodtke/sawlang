@@ -383,3 +383,32 @@ fn optional_assigns.tested(t: &var optional_assigns.Top?) -> Int {
         return;
     }
 }
+
+fn optional_assigns.forced(t: &var optional_assigns.Top?) -> Void {
+    let _0: Void;  // return
+    let _1: &var optional_assigns.Top?;  // param t
+    let _2: Int;
+    let _3: Int;
+
+    bb0: {
+        _2 = call optional_assigns.note(n: Int) [const 11: Int] -> [return: bb1];
+    }
+
+    bb1: {
+        _3 = move _2;
+        switch discriminant((*_1)) -> [Some: bb3, None: bb2];
+    }
+
+    bb2: {
+        return;
+    }
+
+    bb3: {
+        switch discriminant(((*_1) as Some).0.mid) -> [Some: bb4, None: bb2];
+    }
+
+    bb4: {
+        ((((*_1) as Some).0.mid as Some).0.leaf as Some!).0.n = move _3;
+        goto -> bb2;
+    }
+}

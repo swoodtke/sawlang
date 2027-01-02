@@ -1,0 +1,25 @@
+// refuses: assign.rhs-borrow at 24:5
+// the right side of a store through a `!` in a `?.` chain may not borrow the
+// chain's root exclusively (conformance X65)
+
+struct Leaf {
+    baz: Int
+}
+
+struct Mid {
+    opt: Leaf?
+}
+
+struct Top {
+    mid: Mid?
+}
+
+func clear(t: &var Top) -> Int {
+    t.mid = None
+    1
+}
+
+func main() {
+    var t = Top(mid: Mid(opt: Leaf(baz: 1)))
+    t.mid?.opt!.baz = clear(&var t)
+}

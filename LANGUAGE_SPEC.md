@@ -2959,6 +2959,7 @@ let len: Int? = user?.profile?.bio?.len()   // multi-hop, method final
 let id: Int? = makeUser()?.id               // call-result head
 user?.name = "Ada"                          // chained assignment (writes in place)
 user?.visits += 1                           // and its compound spelling
+user?.address!.city = "Paris"               // `!` is part of the chain
 
 // Unwrap with default
 let value = maybe ?? 0
@@ -3060,14 +3061,14 @@ expression including a **call result** (`x.a()?.b?.c()`). The chain's type is
 segment stays `U?` (**never `U??`** — flattening). Intermediate payloads are
 borrowed IN PLACE (no copy, no consume — chaining an owned Optional does not
 consume it). A final FIELD projection of a chain over a place (a local, a
-parameter, a field, an element) copies its value, so the field must be copyable:
+parameter, a field, an element), or a final `!`, copies its value, so the field must be copyable:
 a move-only NoCopy/ExplicitCopy field is rejected, and you end the chain in a
 method instead. Over an owned temporary (a call's result, a `move`d binding)
 the final field is moved out of it, whatever its type, and the rest of the
 temporary is dropped at the end of the statement, as `!.` and `.` do. A final
 METHOD result is a fresh value, unrestricted. The
-result composes as an ordinary Optional (`??`, `if let`, `guard let`, `!`, match
-all apply). `?.` on a non-Optional expression is a clean error.
+result composes as an ordinary Optional (`??`, `if let`, `guard let` and `match`
+apply to it, and `!` once it is in parentheses). `?.` on a non-Optional expression is a clean error.
 
 Once a `?` short-circuits, **ALL later evaluation in the chain is skipped,
 including the argument expressions of a skipped method call** — a deliberate,
@@ -3081,10 +3082,45 @@ statement like any other: it is made only where the hop is present and dies
 at the end of the statement (see [The Deinit trait](#the-deinit-trait)), and a
 skipped hop makes nothing.
 
-A run of hops ends at a `!`, a subscript, a tuple index, parentheses, or the
-end of the postfix expression (GRAMMAR.md, `syntax.rule.optional-chain-run`).
-So `o?.xs[0]` subscripts the chain's `[Int; 2]?` rather than its payload, and
-is refused, as `o?.pair.0` and `(o?.j).v` are; bind the payload first, as
+A `!` after a member of a chain belongs to the chain. It unwraps that member
+where every `?.` before it is present, and is skipped with the rest where one is
+absent, so the chain's value is still an Optional: `a?.b!.c` is `None` where `a`
+is, and stops the program with "force unwrap of None" where `a` is present and
+`b` is not. Parentheses end a chain, so `(a?.b)!` unwraps the chain's own value
+and stops the program in both cases, as `a!.b!` does.
+
+```saw
+struct Address { city: String, zip: Int }
+struct User { address: Address?, visits: Int }
+
+func main() {
+    var user: User? = User(address: Address(city: "Paris", zip: 75_001), visits: 1)
+    var nobody: User? = None
+    let zip: Int? = user?.address!.zip       // an Optional: `user` may be absent
+    print(zip ?? 0)                          // prints: 75001
+    print(nobody?.address!.zip == None)      // prints: true
+    nobody?.address!.city = "Rome"           // `nobody` is absent: nothing is written
+    user?.address!.city = "Rome"
+    print(user!.address!.city)               // prints: Rome
+    user!.address = None
+    user?.address!.zip = 0                   // panics: force unwrap of None
+}
+```
+
+```saw-error
+// error-rule: type.mismatch
+// error-contains: a `!` in a `?.` chain belongs to the chain
+struct User { zip: Int? }
+func main() {
+    let user: User? = User(zip: 75_001)
+    let zip: Int = user?.zip!     // error: the chain's value is an `Int?`
+}
+```
+
+A run of hops ends at a subscript, a tuple index, parentheses, or the end of the
+postfix expression (GRAMMAR.md, `syntax.rule.optional-chain-run`). So `o?.xs[0]`
+subscripts the chain's `[Int; 2]?` rather than its payload, and is refused, as
+`o?.pair.0`, `o?.xs![0]` and `(o?.j).v` are; bind the payload first, as
 `if let xs = o?.xs { xs[0] }`.
 
 A `consumes` method called through a hop takes the payload of a temporary
@@ -3100,7 +3136,9 @@ discarded `Result` is (see [Discarding a Result](#discarding-a-result)).
 RHS through the chain into the payload FIELD **in place** iff every optional hop
 is non-None. The RHS is evaluated first, as in every assignment, so it runs
 whether or not the chain short-circuits, and a short-circuit skips only the
-write and drops the value. The head must be a mutable place (a `var` or a `&var`-reachable path),
+write and drops the value. A `!` in the target is checked in its turn among the
+hops, after the right side: `a?.b!.c = v` does nothing where `a` is `None` and
+stops the program where `b` is. The head must be a mutable place (a `var` or a `&var`-reachable path),
 and exclusivity applies to the written root. The RHS follows ordinary assignment
 transfer rules against the field type (implicit copy where the tier allows,
 `move`/`.copy()` for ExplicitCopy/NoCopy); the old field value deinits exactly
@@ -5397,6 +5435,27 @@ in **reverse index order** at scope death, composing with the enclosing struct/
 enum drop glue. (A `[String; N]` field, like a scalar `String` field, does not
 force the container to declare a policy — String's per-element retain/release is
 compiler-handled.)
+
+An element of a fixed array is a place where the array is one, as a field is
+where its struct is. Over a value, a call's result or an array literal, a
+store into it, a compound store, or a `&var` of it would land on a temporary
+nothing reads, and is refused `type.not-a-place`, as it is for a field, through
+a range view (`make().cells[0..2][0] = 5`) and a `?.` hop over the element too.
+A read is allowed. A raw pointer's element is always a place, and so is what an
+accessor lends (`make().items[0] = 5` over a `Vector`, a lock's guard): the
+statement holds the temporary, and what it reaches may be shared.
+
+```saw-error
+// error-rule: type.not-a-place
+// error-contains: this is a value, not a place
+struct Grid { cells: [Int; 2] }
+
+func make() -> Grid { Grid(cells: [1, 2]) }
+
+func main() {
+    make().cells[0] = 5    // error: the 5 would be written to a temporary
+}
+```
 
 **Wrappers carry the tier of what they wrap.** Every type has exactly one
 transfer class, and a type built out of other types is never weaker than its

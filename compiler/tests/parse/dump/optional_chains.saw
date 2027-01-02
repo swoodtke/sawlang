@@ -10,10 +10,13 @@ func runs() {
     let c2 = (a?.b)()
 }
 
-// A `!`, a subscript and a tuple index close the run, so these pairs agree.
+// A `!` continues the run, so `a?.b!` unwraps `b` inside the chain and
+// `(a?.b)!` the chain's value. A subscript and a tuple index close the run,
+// so their pairs agree.
 func closers() {
     let d1 = a?.b!
     let d2 = (a?.b)!
+    let d3 = a?.b!.c
     let e1 = a?.b[0]
     let e2 = (a?.b)[0]
     let f1 = a?.b.0

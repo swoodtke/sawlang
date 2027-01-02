@@ -1,0 +1,33 @@
+// refuses: type.not-a-place at 29:5
+// errors: 4
+// an element of a value's array is no place with a field, a tuple index, a `!`
+// or a method on the way either (SL-1547)
+
+struct Spot {
+    n: Int
+}
+
+extension Spot {
+    func clear(&var self) {
+        self.n = 0
+    }
+}
+
+func spots() -> [Spot; 2] {
+    [Spot(n: 1), Spot(n: 2)]
+}
+
+func pairs() -> [(Int, Int); 2] {
+    [(1, 2), (3, 4)]
+}
+
+func maybe() -> [Spot?; 2] {
+    [Spot(n: 1), None]
+}
+
+func main() {
+    spots()[1].clear()
+    pairs()[0].0 = 5
+    maybe()[0]!.n = 5
+    spots()[0].n = 5
+}

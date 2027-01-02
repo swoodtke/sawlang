@@ -1,0 +1,18 @@
+// refuses: type.not-a-place at 17:5
+// the element of an array that is a field of a field of a call's result (SL-1547)
+
+struct Inner {
+    cells: [Int; 2]
+}
+
+struct Outer {
+    inner: Inner
+}
+
+func make() -> Outer {
+    Outer(inner: Inner(cells: [1, 2]))
+}
+
+func main() {
+    make().inner.cells[0] = 5
+}

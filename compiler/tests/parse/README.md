@@ -87,7 +87,8 @@ What the tree does not record never shows:
   | `(a?.b).c` | `(Member (OptionalChain (OptionalMember (Name a) b)) c)` |
   | `a?.b?.c` | `(OptionalChain (OptionalMember (OptionalMember (Name a) b) c))` |
   | `(a?.b)?.c` | `(OptionalChain (OptionalMember (OptionalChain (OptionalMember (Name a) b)) c))` |
-  | `a?.b!` and `(a?.b)!` | `(ForceUnwrap (OptionalChain (OptionalMember (Name a) b)))` |
+  | `a?.b!` | `(OptionalChain (ForceUnwrap (OptionalMember (Name a) b)))` |
+  | `(a?.b)!` | `(ForceUnwrap (OptionalChain (OptionalMember (Name a) b)))` |
 
   An assignment target is a chain too: `x?.y = v` is
   `(OptionalAssign.plain (OptionalChain (OptionalMember (Name x) y)) (Name v))`,

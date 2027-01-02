@@ -702,10 +702,9 @@
       (Block
         (OptionalAssign.plain
           (OptionalChain
-            (Member
-              (OptionalMember (Name b) c)
-              d))
-          (Name e))))))
+            (ForceUnwrap
+              (OptionalMember (Name b) c)))
+          (Name d))))))
 
 // case: syntax.stmt.optional-chain-target/rep:3:chain-hop*=many
 (File
@@ -714,14 +713,11 @@
       (Block
         (OptionalAssign.plain
           (OptionalChain
-            (Member
-              (Member
-                (Member
-                  (OptionalMember (Name b) c)
-                  d)
-                e)
-              f))
-          (Name g))))))
+            (ForceUnwrap
+              (ForceUnwrap
+                (ForceUnwrap
+                  (OptionalMember (Name b) c)))))
+          (Name d))))))
 
 // case: syntax.stmt.optional-chain-target/pair:1:postfix-hop*=many,3:chain-hop*=many
 (File
@@ -730,18 +726,15 @@
       (Block
         (OptionalAssign.plain
           (OptionalChain
-            (Member
-              (Member
-                (Member
+            (ForceUnwrap
+              (ForceUnwrap
+                (ForceUnwrap
                   (OptionalMember
                     (ForceUnwrap
                       (ForceUnwrap
                         (ForceUnwrap (Name b))))
-                    c)
-                  d)
-                e)
-              f))
-          (Name g))))))
+                    c)))))
+          (Name d))))))
 
 // case: syntax.stmt.chain-hop.member/alt
 (File
@@ -788,6 +781,17 @@
             (Call
               (OptionalMember (Name b) c)
               (Closure)))
+          (Name d))))))
+
+// case: syntax.stmt.chain-hop.force/alt
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (OptionalAssign.plain
+          (OptionalChain
+            (ForceUnwrap
+              (OptionalMember (Name b) c)))
           (Name d))))))
 
 // case: syntax.stmt.return/alt

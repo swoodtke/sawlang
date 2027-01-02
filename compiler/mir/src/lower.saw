@@ -1630,6 +1630,10 @@ extension MirProgram {
                 p = self.base_refs(base, p)
             }
             k = k - 1
+            if self.tc.has_alt(hop, Alt.Expr_Force) {
+                p = self.project(p, MirProjKind.Force, self.optional_case("Some"), 0, self.node_type(hop))
+                continue
+            }
             // A conditional lend's `?` is its window's absent edge.
             if self.tc.has_alt(hop, Alt.Expr_OptionalMember) && not (lending && innermost) {
                 p = self.chain_hop_payload(p, skip, -1)
@@ -1704,7 +1708,7 @@ extension MirProgram {
         self.tc.call_receiver(e)
     }
 
-    // Whether `e` is an optional hop, or a member hop over one: the part of
+    // Whether `e` is an optional hop, or a member or `!` hop over one: the part of
     // an optional assignment's target above its head.
     func above_optional_hop(&self, e: Int) -> Bool {
         var at = e
@@ -1713,7 +1717,7 @@ extension MirProgram {
             if self.tc.has_alt(at, Alt.Expr_OptionalMember) {
                 return true
             }
-            if not self.tc.has_alt(at, Alt.Expr_Member) {
+            if not self.tc.has_alt(at, Alt.Expr_Member) && not self.tc.has_alt(at, Alt.Expr_Force) {
                 return false
             }
             at = self.tc.res.first_node_child(at)
@@ -3775,7 +3779,12 @@ extension MirProgram {
         } else {
             var steps = Vector<MirStep>()
             self.prepare(top, &var steps)
-            let _ = self.realize_all(&steps)
+            let p = self.realize_all(&steps)
+            // The test reads nothing of the top, and a `!` is checked where
+            // its place is used.
+            if self.forces_payload(p) {
+                let _ = self.temp_of(self.rv_ref(false, p))
+            }
             let yes = if some { "true" } else { "false" }
             o = self.op_const(MirConstKind.Bool, yes, b)
         }
@@ -3820,6 +3829,19 @@ extension MirProgram {
         }
         self.enter(join)
         MirVal(place: self.place_local(result), fresh: true)
+    }
+
+    // Whether place `p` reads a payload through `!`.
+    func forces_payload(&self, p: Int) -> Bool {
+        let info = self.places[p]
+        var k = 0
+        while k < info.count {
+            if self.projs[info.first + k].kind == MirProjKind.Force {
+                return true
+            }
+            k = k + 1
+        }
+        false
     }
 
     // The statement form `borrow PLACE…`: its chain prepared, a part the

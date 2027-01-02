@@ -1,0 +1,65 @@
+// probe: stated
+// about: an element of a fixed array is a place where the array is one: stores and `&var` arguments through a local, a range view of one, a `?.` hop over one, a field, a reference to an array, a raw pointer and a `Vector`'s accessor over a temporary run (SL-1547)
+// speeds: -O0 -O2
+// prints: 5
+// prints: 6
+// prints: 7
+// prints: 8
+// prints: 9
+// prints: 1
+// prints: 4
+// prints: 3
+
+struct Spot {
+    n: Int
+}
+
+struct Grid {
+    cells: [Int; 2]
+    items: Vector<Int>
+}
+
+extension Grid: NoCopy {}
+
+func bump(x: &var Int) {
+    x += 1
+}
+
+func set_first(a: &var [Int; 2]) {
+    a[0] = 6
+}
+
+func make() -> Grid {
+    var items = Vector<Int>()
+    try! items.push(1)
+    return Grid(cells: [1, 2], items: move items)
+}
+
+func through_pointer() unsafe -> Int {
+    var a: [Int; 2] = [1, 2]
+    let p = (&var a) as UnsafePointer<Int>
+    p[1] = 8
+    a[1]
+}
+
+func main() {
+    var local: [Int; 2] = [1, 2]
+    local[0] = 5
+    print(local[0])
+    set_first(&var local)
+    print(local[0])
+    var g = make()
+    g.cells[1] = 7
+    bump(&var g.cells[1])
+    bump(&var local[0])
+    print(local[0])
+    print(through_pointer())
+    make().items[0] = 9
+    print(g.cells[0] + 8)
+    print(make().cells[0])
+    local[0..2][1] = 4
+    print(local[1])
+    var spots: [Spot?; 2] = [None, Spot(n: 1)]
+    spots[1]?.n = 3
+    print(spots[1]?.n ?? 0)
+}

@@ -1,0 +1,6 @@
+// refuses: type.not-a-place at 5:5
+// an array literal is a value: a store into its element is lost (SL-1547)
+
+func main() {
+    [1, 2][0] = 5
+}

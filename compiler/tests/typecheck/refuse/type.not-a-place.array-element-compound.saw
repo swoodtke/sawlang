@@ -1,0 +1,14 @@
+// refuses: type.not-a-place at 13:5
+// the compound store into an element of a call's result is lost as the plain one is (SL-1547)
+
+struct Grid {
+    cells: [Int; 2]
+}
+
+func make() -> Grid {
+    Grid(cells: [1, 2])
+}
+
+func main() {
+    make().cells[0] += 5
+}

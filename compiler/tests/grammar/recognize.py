@@ -1735,7 +1735,7 @@ SHIFT_AUX = ("__shl", "__shr")
 # The hops that open a run of an optional chain, and those that close an open
 # one; the end of the chain closes it too (syntax.rule.optional-chain-run).
 RUN_OPENS = ("syntax.expr.optional-member",)
-RUN_CLOSES = ("syntax.expr.tuple-index", "syntax.expr.subscript", "syntax.expr.force")
+RUN_CLOSES = ("syntax.expr.tuple-index", "syntax.expr.subscript")
 OPTIONAL_CHAIN = "OptionalChain"
 
 

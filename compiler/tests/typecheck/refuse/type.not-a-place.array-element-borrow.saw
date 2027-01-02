@@ -1,0 +1,20 @@
+// refuses: type.not-a-place at 16:20
+// errors: 3
+// `borrow var` of an element of a value's array, as an argument, as the head of
+// a block and as an assignment's target (SL-1547)
+
+func cells() -> [Int; 2] {
+    [1, 2]
+}
+
+func add(x: &var Int) {
+    x += 1
+}
+
+func main() {
+    var local = cells()
+    add(borrow var cells()[0])
+    borrow var x = cells()[0] { x = 5 }
+    borrow var cells()[1] = 5
+    borrow var local[1] = 5
+}

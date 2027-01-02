@@ -1,0 +1,18 @@
+// refuses: type.not-a-place at 17:15
+// `&var` of an element of a call's result, as of its field, borrows a temporary (SL-1547)
+
+struct Grid {
+    cells: [Int; 2]
+}
+
+func make() -> Grid {
+    Grid(cells: [1, 2])
+}
+
+func bump(x: &var Int) {
+    x += 1
+}
+
+func main() {
+    bump(&var make().cells[0])
+}

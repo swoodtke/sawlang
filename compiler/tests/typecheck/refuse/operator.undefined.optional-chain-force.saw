@@ -1,0 +1,14 @@
+// refuses: operator.undefined at 13:13
+// message: unwraps the member before it, not the chain's value
+// message: write `(t.mid?.count)!`, or `t.mid!.count`
+// a `!` in a `?.` chain unwraps the member before it, and a member that is
+// no Optional has nothing to unwrap (GRAMMAR.md, syntax.rule.optional-chain-run)
+
+struct Mid { count: Int }
+
+struct Top { mid: Mid? }
+
+func main() {
+    let t = Top(mid: Mid(count: 1))
+    let x = t.mid?.count!
+}

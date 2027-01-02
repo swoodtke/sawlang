@@ -307,6 +307,7 @@ syntax.stmt.optional-chain-target	U4d
 syntax.stmt.chain-hop.member	U4d
 syntax.stmt.chain-hop.optional	U4d
 syntax.stmt.chain-hop.call	U4d
+syntax.stmt.chain-hop.force	U4d
 syntax.stmt.break	U4d
 syntax.stmt.continue	U4d
 syntax.stmt.guard.let	U4d

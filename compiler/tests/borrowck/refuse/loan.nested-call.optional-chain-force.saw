@@ -1,0 +1,32 @@
+// refuses: loan.nested-call at 31:35
+// a `!` in a `?.` chain belongs to the chain: its argument that writes the
+// chain's root runs after the hops are tested, so it conflicts with the payload
+// the call holds (conformance O17)
+
+struct Leaf {
+    baz: Int
+}
+
+extension Leaf {
+    func get(&self, n: Int) -> Int {
+        self.baz + n
+    }
+}
+
+struct Mid {
+    opt: Leaf?
+}
+
+struct Top {
+    mid: Mid?
+}
+
+func clear(t: &var Top) -> Int {
+    t.mid = None
+    1
+}
+
+func main() {
+    var t = Top(mid: Mid(opt: Leaf(baz: 1)))
+    let n = t.mid?.opt!.get(clear(&var t))
+}

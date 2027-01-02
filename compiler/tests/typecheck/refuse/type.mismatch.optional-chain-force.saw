@@ -1,0 +1,15 @@
+// refuses: type.mismatch at 14:18
+// message: a `!` in a `?.` chain belongs to the chain, whose value is `None` where a `?.` stops it
+// message: write `t.mid!.leaf!.baz`
+// a `!` after a member of a `?.` chain unwraps the member, so the chain's
+// value is still an Optional (GRAMMAR.md, syntax.rule.optional-chain-run)
+
+struct Leaf { baz: Int }
+
+struct Mid { leaf: Leaf? }
+struct Top { mid: Mid? }
+
+func main() {
+    let t = Top(mid: None)
+    let x: Int = t.mid?.leaf!.baz
+}

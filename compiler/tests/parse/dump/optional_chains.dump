@@ -42,14 +42,21 @@
       (Block
         (Let.immutable
           (BindingName d1)
-          (ForceUnwrap
-            (OptionalChain
+          (OptionalChain
+            (ForceUnwrap
               (OptionalMember (Name a) b))))
         (Let.immutable
           (BindingName d2)
           (ForceUnwrap
             (OptionalChain
               (OptionalMember (Name a) b))))
+        (Let.immutable
+          (BindingName d3)
+          (OptionalChain
+            (Member
+              (ForceUnwrap
+                (OptionalMember (Name a) b))
+              c)))
         (Let.immutable
           (BindingName e1)
           (Subscript.single

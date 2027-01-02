@@ -1,0 +1,15 @@
+// refuses: type.not-a-place at 14:5
+// an element of a fixed array is a place where the array is one: over a call's
+// result a store would land on a temporary (SL-1547)
+
+struct Grid {
+    cells: [Int; 2]
+}
+
+func make() -> Grid {
+    Grid(cells: [1, 2])
+}
+
+func main() {
+    make().cells[0] = 5
+}

@@ -1,0 +1,16 @@
+// probe: panics
+// about: `== None` over a `?.` chain with a `!` in it checks the `!`, though the test reads no value past it (SL-1539)
+// speeds: -O0 -O2
+// prints: true
+// panics: force unwrap of None
+
+struct Leaf { baz: Int }
+struct Mid { leaf: Leaf? }
+struct Top { mid: Mid? }
+
+func main() {
+    let none = Top(mid: None)
+    print(none.mid?.leaf!.baz == None)
+    let t = Top(mid: Mid(leaf: None))
+    print(t.mid?.leaf!.baz == None)
+}

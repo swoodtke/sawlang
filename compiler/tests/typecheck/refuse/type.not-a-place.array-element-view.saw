@@ -1,0 +1,17 @@
+// refuses: type.not-a-place at 15:5
+// a range view of an array is a place where the array is one: over a call's
+// result an element of the view is the temporary's (SL-1547)
+
+struct Grid {
+    cells: [Int; 3]
+}
+
+func make() -> Grid {
+    Grid(cells: [1, 2, 3])
+}
+
+func main() {
+    var local: [Int; 3] = [1, 2, 3]
+    make().cells[0..2][1] = 5
+    local[0..2][1] = 5
+}

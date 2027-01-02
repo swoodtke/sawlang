@@ -269,13 +269,13 @@ func a() { b!!!?.c = d }
 func a() { b?.c = d }
 
 // case: syntax.stmt.optional-chain-target/rep:3:chain-hop*=1
-func a() { b?.c.d = e }
+func a() { b?.c! = d }
 
 // case: syntax.stmt.optional-chain-target/rep:3:chain-hop*=many
-func a() { b?.c.d.e.f = g }
+func a() { b?.c!!! = d }
 
 // case: syntax.stmt.optional-chain-target/pair:1:postfix-hop*=many,3:chain-hop*=many
-func a() { b!!!?.c.d.e.f = g }
+func a() { b!!!?.c!!! = d }
 
 // case: syntax.stmt.chain-hop.member/alt
 func a() { b?.c.d = e }
@@ -288,6 +288,9 @@ func a() { b?.c() = d }
 
 // case: syntax.stmt.chain-hop.trailing/alt
 func a() { b?.c { } = d }
+
+// case: syntax.stmt.chain-hop.force/alt
+func a() { b?.c! = d }
 
 // case: syntax.stmt.return/alt
 func a() { return }

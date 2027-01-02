@@ -57,11 +57,6 @@
     (Func f
       (Block
         (Let.immutable
-          (BindingName x)
-          (ForceUnwrap
-            (OptionalChain
-              (OptionalMember (Name a) b))))
-        (Let.immutable
           (BindingName y)
           (Subscript.single
             (OptionalChain
@@ -74,6 +69,29 @@
               (OptionalMember (Name a) b))
             0))))))
 
+// case: syntax.rule.optional-chain-run/force-continues-a-run
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (Let.immutable
+          (BindingName x)
+          (OptionalChain
+            (ForceUnwrap
+              (OptionalMember (Name a) b))))
+        (Let.immutable
+          (BindingName y)
+          (OptionalChain
+            (Member
+              (ForceUnwrap
+                (OptionalMember (Name a) b))
+              c)))
+        (Let.immutable
+          (BindingName z)
+          (ForceUnwrap
+            (OptionalChain
+              (OptionalMember (Name a) b))))))))
+
 // case: syntax.rule.optional-chain-run/new-run-after-a-closer
 (File
   (Declaration.func
@@ -83,9 +101,10 @@
           (BindingName x)
           (OptionalChain
             (OptionalMember
-              (ForceUnwrap
+              (Subscript.single
                 (OptionalChain
-                  (OptionalMember (Name a) b)))
+                  (OptionalMember (Name a) b))
+                (IntLit 0))
               c)))))))
 
 // case: syntax.rule.optional-chain-run/optional-assignment
@@ -107,7 +126,19 @@
             (OptionalMember
               (OptionalMember (Name a) b)
               c))
-          (IntLit 1))))))
+          (IntLit 1))
+        (OptionalAssign.plain
+          (OptionalChain
+            (ForceUnwrap
+              (OptionalMember (Name a) b)))
+          (IntLit 2))
+        (OptionalAssign.plain
+          (OptionalChain
+            (Member
+              (ForceUnwrap
+                (OptionalMember (Name a) b))
+              c))
+          (IntLit 3))))))
 
 // case: syntax.rule.optional-chain-run/closed-run-makes-a-plain-assignment
 (File

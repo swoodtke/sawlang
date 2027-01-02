@@ -1,0 +1,82 @@
+// probe: stated
+// about: a `!` in a `?.` chain unwraps its member where every hop before it is present, and an absent hop skips it, for a read, a store, a compound store, a method and a `None` test (SL-1539)
+// speeds: -O0 -O2
+// prints: read 10 none
+// prints: whole 7 none
+// prints: rhs
+// prints: method 11 none
+// prints: rhs
+// prints: rhs
+// prints: store 20 none
+// prints: rhs
+// prints: rhs
+// prints: compound 25 none
+// prints: set 30
+// prints: drop 30
+// prints: drop 41
+// prints: replaced 40 none
+// prints: lend 50
+// prints: wrote 60
+// prints: skipped
+// prints: test false true
+// prints: drop 3
+// prints: temporary 3
+// prints: end
+// prints: drop 60
+// prints: drop 40
+// leaks: none
+// The right side of a store runs on the absent path too, and a value it made
+// is dropped there; the arguments of a skipped method do not run.
+
+struct Leaf: NoCopy { baz: Int, more: Int? }
+
+extension Leaf {
+    func plus(&self, n: Int) -> Int { self.baz + n }
+    func set(&var self, n: Int) { self.baz = n }
+    func deinit(&var self) { print("drop {self.baz}") }
+}
+
+struct Mid: NoCopy { leaf: Leaf? }
+struct Top: NoCopy { mid: Mid? }
+
+func note(n: Int) -> Int {
+    print("rhs")
+    n
+}
+
+func text(n: Int?) -> String {
+    if let v = n { "{v}" } else { "none" }
+}
+
+func made(n: Int) -> Mid? { Mid(leaf: Leaf(baz: n, more: None)) }
+
+func main() {
+    var t = Top(mid: Mid(leaf: Leaf(baz: 10, more: 7)))
+    var none = Top(mid: None)
+    print("read {text(t.mid?.leaf!.baz)} {text(none.mid?.leaf!.baz)}")
+    print("whole {text(t.mid?.leaf!.more!)} {text(none.mid?.leaf!.more!)}")
+    let sum = t.mid?.leaf!.plus(note(1))
+    print("method {text(sum)} {text(none.mid?.leaf!.plus(note(1)))}")
+    t.mid?.leaf!.baz = note(20)
+    none.mid?.leaf!.baz = note(20)
+    print("store {text(t.mid?.leaf!.baz)} {text(none.mid?.leaf!.baz)}")
+    t.mid?.leaf!.baz += note(5)
+    none.mid?.leaf!.baz += note(5)
+    print("compound {text(t.mid?.leaf!.baz)} {text(none.mid?.leaf!.baz)}")
+    t.mid?.leaf!.set(30)
+    print("set {text(t.mid?.leaf!.baz)}")
+    t.mid?.leaf! = Leaf(baz: 40, more: sum)
+    none.mid?.leaf! = Leaf(baz: 41, more: None)
+    print("replaced {text(t.mid?.leaf!.baz)} {text(none.mid?.leaf!.baz)}")
+    var v = Vector<Mid>()
+    try! v.push(Mid(leaf: Leaf(baz: 1, more: None)))
+    v.find(0)?.leaf!.baz = 50
+    v.find(9)?.leaf!.baz = 51
+    print("lend {text(v.find(0)?.leaf!.baz)}")
+    if let _ = v.find(0)?.leaf!.baz = 60 { print("wrote {text(v.find(0)?.leaf!.baz)}") }
+    if let _ = none.mid?.leaf!.baz = 60 { print("wrote") } else { print("skipped") }
+    print("test {t.mid?.leaf!.baz == None} {none.mid?.leaf!.baz == None}")
+    let taken = made(3)?.leaf!.baz
+    print("temporary {text(taken)}")
+    print("end")
+}

@@ -80,3 +80,7 @@ func tested(t: &var Top?) -> Int {
     }
     3
 }
+
+func forced(t: &var Top?) {
+    t?.mid?.leaf!.n = note(11)
+}

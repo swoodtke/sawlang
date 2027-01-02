@@ -1,0 +1,15 @@
+// refuses: transfer.implicit-copy at 14:13
+// message: a `?.` chain's final field is copied out as the chain's value
+// a `!` that ends a `?.` chain over a place names the payload in it, which
+// the chain copies out as it does a final field (spec, Optionals)
+
+
+struct Leaf: NoCopy { baz: Int }
+
+struct Mid: NoCopy { leaf: Leaf? }
+struct Top: NoCopy { mid: Mid? }
+
+func main() {
+    let t = Top(mid: None)
+    let x = t.mid?.leaf!
+}

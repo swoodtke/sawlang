@@ -1,0 +1,15 @@
+// refuses: type.not-a-place at 14:5
+// the element of an array reached through a `!` of a parenthesized chain, a value (SL-1547)
+
+struct Grid {
+    cells: [Int; 2]
+}
+
+struct Holder {
+    grid: Grid?
+}
+
+func main() {
+    let h: Holder? = Holder(grid: Grid(cells: [1, 2]))
+    (h?.grid)!.cells[0] = 1
+}

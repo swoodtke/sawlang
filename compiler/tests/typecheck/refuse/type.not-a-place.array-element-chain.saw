@@ -1,0 +1,17 @@
+// refuses: type.not-a-place at 16:5
+// a `?.` hop over an element of a call's array writes into the temporary, and
+// one over an element of a local array into the local (SL-1547)
+
+struct Spot {
+    n: Int
+}
+
+func make() -> [Spot?; 2] {
+    [Spot(n: 1), None]
+}
+
+func main() {
+    var local = make()
+    local[0]?.n = 5
+    make()[0]?.n = 5
+}

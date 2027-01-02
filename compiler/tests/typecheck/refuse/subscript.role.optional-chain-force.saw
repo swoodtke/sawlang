@@ -1,0 +1,12 @@
+// refuses: subscript.role at 11:11
+// a subscript ends a `?.` chain with a `!` in it too, and the way out keeps the `!` (SL-1539)
+// message: is an optional chain, whose run ends before this subscript
+// message: or write `o!.xs!` before the subscript to stop the program where a `?.` meets `None`
+struct Bag {
+    xs: [Int; 2]?
+}
+
+func main() {
+    let o: Bag? = Bag(xs: [1, 2])
+    print(o?.xs![0])
+}

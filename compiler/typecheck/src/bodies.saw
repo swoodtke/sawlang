@@ -1663,7 +1663,7 @@ extension TcProgram {
             self.set_use(target, u)
             return self.error_type
         }
-        if not self.expr_place[target] {
+        if not self.is_written_place(target) {
             self.refuse_not_a_place(target)
         }
         self.set_use(target, u)
@@ -1712,7 +1712,7 @@ extension TcProgram {
             self.consume(value)
             return
         }
-        if not self.expr_place[top] {
+        if not self.is_written_place(top) {
             self.refuse_not_a_place(top)
         } else {
             self.check_head_hops(top)
@@ -1729,8 +1729,10 @@ extension TcProgram {
 
     // Hop `e` of an optional assignment's target, and the hops under it
     // down to the chain's head: an optional hop names a field of its base's
-    // payload, and a member hop above one a field of its base. The head, and
-    // the part of the chain below its first `?.`, are ordinary expressions;
+    // payload, a member hop above one a field of its base, and a `!` above
+    // one its base's payload, unwrapped where every hop before it is
+    // present. The head, and the part of the chain below its first `?.`, are
+    // ordinary expressions;
     // a call through a `?.` gives a value, which is no place to write.
     // Returns the type of the place `e` names.
     func chain_hop(&var self, e: Int) -> Int {
@@ -1739,6 +1741,10 @@ extension TcProgram {
         }
         let optional = self.has_alt(e, Alt.Expr_OptionalMember)
         let base = self.res.first_node_child(e)
+        if self.has_alt(e, Alt.Expr_Force) {
+            let forced = self.chain_hop(base)
+            return self.forced_payload(e, base, forced)
+        }
         let leaf = self.res.first_leaf(e)
         self.refuse_chain_arguments(base, false)
         let bt = self.chain_hop(base)
@@ -1851,7 +1857,7 @@ extension TcProgram {
         return -1
     }
 
-    // Whether `e` is an optional hop, or a member hop over one.
+    // Whether `e` is an optional hop, or a member or `!` hop over one.
     func above_optional_hop(&self, e: Int) -> Bool {
         var at = e
         var steps = 0
@@ -1859,7 +1865,7 @@ extension TcProgram {
             if self.has_alt(at, Alt.Expr_OptionalMember) {
                 return true
             }
-            if not self.has_alt(at, Alt.Expr_Member) {
+            if not self.has_alt(at, Alt.Expr_Member) && not self.has_alt(at, Alt.Expr_Force) {
                 return false
             }
             at = self.res.first_node_child(at)
@@ -4628,6 +4634,10 @@ extension TcProgram {
         try! msg.append("` is formatted here, and it is neither `Printable` nor a primitive")
         if self.is_optional(t) {
             try! msg.append(": unwrap it first, with `if let` or a default after `??`")
+            let forced = self.stopping_spelling(self.unparen(e))
+            if forced.len() > 0 {
+                try! msg.append(", or write `{forced}`, since a `!` in a `?.` chain belongs to the chain")
+            }
         }
         try! msg.append(self.deinit_scope_note(self.current_decl))
         self.refuse(e, "format.argument", msg.build())
@@ -5559,7 +5569,7 @@ extension TcProgram {
             let poisoned = self.error_type
             return self.set_type(e, poisoned, false)
         }
-        let field = self.has_alt(top, Alt.Expr_Member) || self.has_alt(top, Alt.Expr_OptionalMember)
+        let field = self.has_alt(top, Alt.Expr_Member) || self.has_alt(top, Alt.Expr_OptionalMember) || self.has_alt(top, Alt.Expr_Force)
         if e == self.presence_chain {
             self.set_use(top, TcUse.Borrow)
         } else if field && self.expr_place[top] && not self.copies_silently(ft) {
@@ -6058,6 +6068,16 @@ extension TcProgram {
     func force_expr(&var self, e: Int) -> Int {
         let base = self.res.first_node_child(e)
         let bt = self.expr(base, TC_WANT_NONE)
+        self.forced_payload(e, base, bt)
+    }
+
+    // `e`, a `!` over checked `base` of type `bt`: the payload of an Optional,
+    // read through its references, a place where `base` is one.
+    //
+    // ENTRY POINTS (forced_payload):
+    //     force_expr
+    //     chain_hop
+    func forced_payload(&var self, e: Int, base: Int, bt: Int) -> Int {
         self.set_use(base, TcUse.Project)
         let t = self.through_refs(base)
         let place = self.expr_place[base] || self.referent(bt) >= 0
@@ -6066,12 +6086,97 @@ extension TcProgram {
             return self.set_type(e, poisoned, place)
         }
         if not self.is_optional(t) {
-            self.refuse_operand(e, "`!` unwraps an Optional", t)
+            let whole = self.chain_value_hint(e, base)
+            self.refuse_operand(e, "`!` unwraps an Optional", t, whole)
             let poisoned = self.error_type
             return self.set_type(e, poisoned, place)
         }
         let payload = self.arg_of(t, 0)
         self.set_type(e, payload, place)
+    }
+
+    // Whether hop `e` stands in an open run of an optional chain, over a `?.`
+    // hop of the same run.
+    func in_open_run(&self, e: Int) -> Bool {
+        var at = e
+        var steps = 0
+        while at >= 0 && steps < 10_000 {
+            if self.has_alt(at, Alt.Expr_OptionalMember) {
+                return true
+            }
+            if not self.has_alt(at, Alt.Expr_Member) && not self.has_alt(at, Alt.Expr_Force) && not self.is_call_alt(at) {
+                return false
+            }
+            at = self.res.first_node_child(at)
+            steps = steps + 1
+        }
+        false
+    }
+
+    // The source of `e`, in a run of an optional chain, with each `?.` of the
+    // run written `!.`: the spelling that stops the program where any hop is
+    // absent.
+    func forced_spelling(&self, e: Int) -> String {
+        let source = self.res.module_text(self.node_module(e))
+        let start = self.res.nodes[e].start
+        let written = self.text(self.node_module(e), e)
+        var marks = Vector<Int>()
+        var at = e
+        while at >= 0 && not self.is_leaf(at) {
+            if self.has_alt(at, Alt.Expr_OptionalMember) {
+                var q = self.res.nodes[self.res.first_leaf(at)].start - 1
+                while q > start && source.byte_at(q) != 0x3F {
+                    q = q - 1
+                }
+                try! marks.push(q - start)
+            }
+            at = self.res.first_node_child(at)
+        }
+        var out = StringBuilder()
+        var from = 0
+        var k = marks.len() - 1
+        while k >= 0 {
+            try! out.append(written.substring(from, marks[k]))
+            try! out.append("!")
+            from = marks[k] + 1
+            k = k - 1
+        }
+        try! out.append(written.substring(from, written.len()))
+        out.build()
+    }
+
+    // `forced_spelling` of optional chain `chain` when a `!` stands in its
+    // run, which a reader may have meant for the whole chain; "" otherwise.
+    //
+    // ENTRY POINTS (stopping_spelling):
+    //     forced_chain_hint
+    //     check_formattable
+    //     refuse_after_chain
+    func stopping_spelling(&self, chain: Int) -> String {
+        if chain < 0 || self.res.nodes[chain].shape != NodeShape.OptionalChain {
+            return ""
+        }
+        let top = self.res.first_node_child(chain)
+        var at = top
+        while at >= 0 && not self.is_leaf(at) && self.in_open_run(at) {
+            if self.has_alt(at, Alt.Expr_Force) {
+                return self.forced_spelling(top)
+            }
+            at = self.res.first_node_child(at)
+        }
+        ""
+    }
+
+    // What to write for a `!`, `e`, in a run whose member `base` is no
+    // Optional, so the `!` was meant for the chain's own value. "" outside a
+    // run.
+    func chain_value_hint(&self, e: Int, base: Int) -> String {
+        if not self.in_open_run(base) {
+            return ""
+        }
+        let written = self.text(self.node_module(base), base)
+        let forced = self.forced_spelling(base)
+        "; a `!` in a `?.` chain unwraps the member before it, not the chain's value: write `({written})!`, or `{forced}`"
     }
 
     // Whether `operand` is a bare nonzero integer literal: `-5` at an unsigned
@@ -7563,7 +7668,7 @@ extension TcProgram {
         if self.has_error(ot) {
             return self.set_type(e, ot, false)
         }
-        if exclusive && not self.expr_place[operand] {
+        if exclusive && not self.is_written_place(operand) {
             self.refuse_not_a_place(operand)
         }
         // Whether a `&var` may reborrow it is the writability funnel's
@@ -7669,7 +7774,7 @@ extension TcProgram {
         } else if not self.has_error(t) {
             self.check_whole_move(e, operand)
         }
-        if not self.has_error(t) && not self.expr_place[operand] {
+        if not self.has_error(t) && not self.is_written_place(operand) {
             self.refuse_not_a_place(operand)
         }
         let ft = self.final_type(operand)
@@ -11911,7 +12016,7 @@ extension TcProgram {
                 let struct_head = self.lends_borrowing_struct(place)
                 self.lend_mode(place, exclusive && not struct_head)
                 var pt = self.through_refs(place)
-                if not self.has_error(pt) && not struct_head && not self.expr_place[place] {
+                if not self.has_error(pt) && not struct_head && not self.is_written_place(place) {
                     self.refuse_not_a_place(place)
                 }
                 // A view's binding is the slice in the binding's own mode.
@@ -11981,7 +12086,7 @@ extension TcProgram {
             let _ = self.set_type(e, ft, false)
             return
         }
-        if exclusive && not self.expr_place[inner] {
+        if exclusive && not self.is_written_place(inner) {
             self.refuse_not_a_place(inner)
         }
         let r = self.mk_ref(exclusive, ft)
@@ -17456,7 +17561,7 @@ extension TcProgram {
         }
         let t = self.final_type(receiver)
         if sig.receiver == TcReceiver.Exclusive {
-            if not self.expr_place[receiver] && not self.dotted_pointer(receiver) && self.copy_valued(t) {
+            if not self.is_written_place(receiver) && not self.dotted_pointer(receiver) && self.copy_valued(t) {
                 if sig.result < 0 || sig.result == self.void_type() {
                     self.refuse_copy_receiver(receiver)
                 } else {
@@ -20818,6 +20923,9 @@ extension TcProgram {
         if hint.len() == 0 {
             hint = self.literal_form_hint(e, from, slot)
         }
+        if hint.len() == 0 {
+            hint = self.forced_chain_hint(e, from, slot)
+        }
         let reason = self.allowance_reason(from, slot, allow)
         if hint.len() == 0 && reason.len() == 0 {
             hint = self.lone_case_cast_hint(e, slot, pos)
@@ -20828,6 +20936,20 @@ extension TcProgram {
             try! msg.append(reason)
         }
         self.refuse(e, "type.mismatch", msg.build())
+    }
+
+    // The way out where `e` is an optional chain with a `!` in it, whose
+    // Optional `from` holds what `slot` takes. "" for any other expression.
+    func forced_chain_hint(&var self, e: Int, from: Int, slot: Int) -> String {
+        let chain = self.unparen(e)
+        if chain < 0 || self.res.nodes[chain].shape != NodeShape.OptionalChain || not self.is_optional(from) || self.arg_of(from, 0) != slot {
+            return ""
+        }
+        let forced = self.stopping_spelling(chain)
+        if forced.len() == 0 {
+            return ""
+        }
+        ": a `!` in a `?.` chain belongs to the chain, whose value is `None` where a `?.` stops it; write `{forced}` to stop the program there instead, or give a value for `None` after `??`"
     }
 
     // Refuses place `e`, of a type `from` that does not copy silently, handed
@@ -21801,6 +21923,57 @@ extension TcProgram {
         self.refuse(receiver, "type.not-a-place", msg.build())
     }
 
+    // Whether a write, a move or an exclusive borrow of `e` reaches storage
+    // that outlives the statement: a place that is no element of a fixed array
+    // held by a value. A read still takes that element for a place, since an
+    // element of a temporary array is never moved out of it.
+    //
+    // ENTRY POINTS (is_written_place):
+    //   check_target
+    //   check_chain_write
+    //   ref_expr
+    //   move_expr
+    //   borrow var heads
+    //   receive
+    func is_written_place(&self, e: Int) -> Bool {
+        self.expr_place[e] && not self.element_of_value(e)
+    }
+
+    // Whether place `e` is an element of a fixed array that is a value, the
+    // array a call's result, a literal, or a part of one, with any fields,
+    // `!`, `?.` hops and range views between (SL-1547).
+    func element_of_value(&self, e: Int) -> Bool {
+        var at = self.unparen(e)
+        // An assignment's target may be written `borrow var PLACE`.
+        if at >= 0 && self.has_alt(at, Alt.Borrow_Place_Var) {
+            at = self.unparen(self.res.first_node_child(at))
+        }
+        var steps = 0
+        while at >= 0 && steps < 10_000 {
+            steps = steps + 1
+            let subscript = self.has_alt(at, Alt.Expr_Subscript_Single)
+            let hop = self.has_alt(at, Alt.Expr_Member) || self.has_alt(at, Alt.Expr_OptionalMember)
+            if not subscript && not hop && not self.has_alt(at, Alt.Expr_TupleIndex) && not self.has_alt(at, Alt.Expr_Force) {
+                return false
+            }
+            let base = self.unparen(self.res.first_node_child(at))
+            let bt = self.final_type(base)
+            if self.referent(bt) >= 0 || self.dotted_pointer(base) {
+                return false
+            }
+            // A range view of an array is where the array is.
+            let view = subscript && self.kind_of(bt) == TcKind.Slice && self.has_alt(base, Alt.Expr_Subscript_Single)
+            if subscript && self.kind_of(bt) != TcKind.Array && not view {
+                return false
+            }
+            if subscript && not view && not self.expr_place[base] {
+                return true
+            }
+            at = base
+        }
+        false
+    }
+
     // The refusal of a write, move or exclusive borrow of a value that is no
     // place. ENTRY POINTS:
     //   check_target
@@ -21842,6 +22015,10 @@ extension TcProgram {
         try! msg.append("`, not its payload: bind the payload first, as `if let x = ")
         try! msg.append(written)
         try! msg.append(" \{ … \}`")
+        let forced = self.stopping_spelling(chain)
+        if forced.len() > 0 {
+            try! msg.append(", or write `{forced}` before the {what} to stop the program where a `?.` meets `None`")
+        }
         self.refuse(at, rule, msg.build())
         true
     }
