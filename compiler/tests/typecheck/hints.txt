@@ -1859,3 +1859,125 @@ trait Maker<T> { func make(&self) -> T }
 struct S { n: Int }
 extension S: Maker<Int> { func make(&self) -> Int { self.n } }
 func main() { print(S(n: 1).make()) }
+
+=== loop-value-read-by-name
+// text: take(at)
+// says: `at` comes from a `for` that can end with no `break`
+// says: as `at ?? other`
+// also: // done => \ntake(x)
+// fill: return
+// apply: guard let x = at else { … }
+// fill: take(x)
+// apply: if let x = at { … }
+func take(n: Int) { print(n) }
+func main() {
+    let v: Vector<Int> = [1, 2, 3]
+    let other = 0
+    let at = for n in v { if n == 2 { break n } }
+    take(at) // done
+}
+
+=== loop-value-read-by-name-from-a-while
+// text: take(found)
+// says: or write `while { … }`
+// says: as `found ?? other`
+// also: // done => \ntake(x)
+// fill: return
+// apply: guard let x = found else { … }
+// fill: take(x)
+// apply: if let x = found { … }
+func take(n: Int) { print(n) }
+func main() {
+    var i = 0
+    let other = 0
+    let found = while i < 9 { if i == 4 { break i }; i += 1 }
+    take(found) // done
+}
+
+=== loop-value-read-by-name-with-a-default
+// text: at
+// says: `at` comes from a `for` that can end with no `break`
+// says: write `guard let x = at else { … }` to leave
+// says: write `if let x = at { … }` to use it
+// apply: at ?? other
+func take(n: Int) { print(n) }
+func main() {
+    let v: Vector<Int> = [1, 2, 3]
+    let other = 0
+    let at = for n in v { if n == 2 { break n } }
+    take(at)
+}
+
+=== loop-value-read-by-name-through-a-second-name
+// text: again
+// says: `again` comes from a `for` that can end with no `break`
+// says: write `guard let x = again else { … }` to leave
+// says: write `if let x = again { … }` to use it
+// apply: again ?? other
+func take(n: Int) { print(n) }
+func main() {
+    let v: Vector<Int> = [1, 2, 3]
+    let other = 0
+    let at = for n in v { if n == 2 { break n } }
+    let again = at
+    take(again)
+}
+
+=== an-optional-that-no-loop-gives
+// text: take(first)
+// says: expected `Int`, the type of the parameter, and found `Int?`
+// silent
+func take(n: Int) { print(n) }
+func main() {
+    let v: Vector<Int> = [1, 2, 3]
+    let at = for n in v { if n == 2 { break n } }
+    let first = v.get(0)
+    take(first)
+    print(at ?? 0)
+}
+
+=== a-var-that-held-the-value-of-a-loop
+// text: at
+// says: expected `Int`, the type of the parameter, and found `Int?`
+// silent
+func take(n: Int) { print(n) }
+func main() {
+    let v: Vector<Int> = [1, 2, 3]
+    var at = for n in v { if n == 2 { break n } }
+    print(at ?? 0)
+    at = v.get(0)
+    take(at)
+}
+
+=== the-optional-that-an-endless-loop-gives
+// text: take(at)
+// says: expected `Int`, the type of the parameter, and found `Int?`
+// silent
+func take(n: Int) { print(n) }
+func main() {
+    let v: Vector<Int> = [1, 2, 3]
+    let at = while { break v.get(0) }
+    take(at)
+}
+
+=== an-optional-loop-variable-inside-a-named-loop
+// text: take(each)
+// says: expected `Int`, the type of the parameter, and found `Int?`
+// silent
+func take(n: Int) { print(n) }
+func main() {
+    let v: Vector<Int?> = [1, None]
+    let at = for each in v { take(each); break 1 }
+    print(at ?? 0)
+}
+
+=== the-value-of-a-loop-where-another-type-is-expected
+// text: show(at)
+// says: expected `String`, the type of the parameter, and found `Int?`
+// silent
+func show(text: String) { print(text) }
+func main() {
+    let v: Vector<Int> = [1, 2, 3]
+    let at = for n in v { if n == 2 { break n } }
+    show(at)
+}

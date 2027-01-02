@@ -1,0 +1,15 @@
+// refuses: type.mismatch at 10:12
+// errors: 1
+// message: `found` comes from a `while` that can end with no `break` and then gives `None`
+// message: or write `while { … }`, which ends only by a `break`
+// a `while` with a condition or a `while let`, named, offers the `while { }` that cannot run out
+
+func f() -> Int {
+    var o: Int? = 5
+    let found = while let x = o { if x > 3 { break x }; o = None }
+    return found
+}
+
+func main() {
+    print(f())
+}

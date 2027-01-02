@@ -2091,10 +2091,39 @@ extension TcProgram {
         if depth > 1 && self.loop_breaks[depth - 2] >= 0 {
             try! msg.append("a `break` leaves the innermost loop alone, so name that loop's value and `break` with it from the outer one, ")
         } else {
-            try! msg.append("name it, as in `let found = while …`, ")
+            try! msg.append("name it, as in `let found = ")
+            try! msg.append(self.loop_head(self.loop_values.len() - 1))
+            try! msg.append("`, ")
         }
         try! msg.append("or write `break` with no value")
         self.refuse(s, "loop.unused-value", msg.build())
+    }
+
+    // How to write the open loop `at` after `let found = `: its own head
+    // and a body left out, when the head is short and plain, else its keyword
+    // and an ellipsis.
+    func loop_head(&self, at: Int) -> String {
+        let node = self.loop_values[at].node
+        let m = self.node_module(node)
+        let full = self.text(m, node)
+        let keyword = if full.starts_with("for") { "for" } else { "while" }
+        let cut = self.res.nodes[self.loop_values[at].body].start - self.res.nodes[node].start
+        if cut <= 0 || cut >= full.len() {
+            return "{keyword} …"
+        }
+        let head = full.substring(0, cut).trim()
+        var k = 0
+        while k < head.len() {
+            let c = head.byte_at(k) as Int
+            if c < 32 || c > 126 {
+                return "{keyword} …"
+            }
+            k = k + 1
+        }
+        if head.len() > 40 {
+            return "{keyword} …"
+        }
+        "{head} \{ … \}"
     }
 
     // `break None` out of a loop whose value is an Optional already.
@@ -11566,7 +11595,7 @@ extension TcProgram {
             let c = self.child(e, k)
             if not self.is_leaf(c) {
                 if self.has_alt(c, Alt.Stmt_Block) {
-                    t = self.check_loop_body(c, want, not infinite)
+                    t = self.check_loop_body(e, c, want, not infinite)
                 } else {
                     self.check_condition(c)
                 }
@@ -11587,7 +11616,7 @@ extension TcProgram {
     //     while_let_expr
     //     while_borrow_expr
     //     for_expr
-    func check_loop_body(&var self, block: Int, want: Int, conditional: Bool) -> Int {
+    func check_loop_body(&var self, loop: Int, block: Int, want: Int, conditional: Bool) -> Int {
         let slot = self.loop_slot(want, conditional)
         var allow = self.branch_allow
         if conditional {
@@ -11598,7 +11627,7 @@ extension TcProgram {
         }
         try! self.loop_values.push(TcLoopValue(conditional: conditional, discarded: want == TC_WANT_STMT, slot: slot,
                                                expected: slot >= 0, allow: allow, tails: Vector<Int>(),
-                                               waiting: Vector<Int>(), bare: -1, valued: -1, failed: false))
+                                               waiting: Vector<Int>(), bare: -1, valued: -1, failed: false, node: loop, body: block))
         try! self.loop_breaks.push(0)
         let _ = self.check_block(block, TC_WANT_STMT, TcTail.Plain)
         self.loop_type()
@@ -11688,14 +11717,12 @@ extension TcProgram {
     }
 
     // The way out where loop `e`, which can end with no `break` and so gives
-    // the Optional `from`, stands where `slot` is expected. Empty for
-    // anything else.
+    // the Optional `from`, stands where `slot` is expected. A name that `let`
+    // binds to such a loop, directly or through names bound to each other, gets
+    // the same way out, spelled for the name; a `var` may hold something else by
+    // then. Empty for anything else.
     func loop_hint(&var self, e: Int, from: Int, slot: Int) -> String {
-        let at = self.unparen(e)
-        guard let alt = self.node_alt(at) else {
-            return ""
-        }
-        if alt == Alt.Expr_While_Infinite || not tc_is_loop_alt(alt) || not self.is_optional(from) {
+        if not self.is_optional(from) {
             return ""
         }
         let payload = self.arg_of(from, 0)
@@ -11703,17 +11730,75 @@ extension TcProgram {
         if self.fit(payload, slot, allow) <= TC_FIT_NONE {
             return ""
         }
+        var at = self.unparen(e)
+        var name = ""
+        var steps = 0
+        while steps < 8 && at >= 0 && self.has_alt(at, Alt.Expr_Name) {
+            if name.len() == 0 {
+                name = self.text(self.node_module(at), at)
+            }
+            let value = self.let_value_of(at)
+            if value < 0 {
+                return ""
+            }
+            at = self.unparen(value)
+            steps = steps + 1
+        }
+        guard let alt = self.node_alt(at) else {
+            return ""
+        }
+        if alt == Alt.Expr_While_Infinite || not tc_is_loop_alt(alt) {
+            return ""
+        }
         var out = StringBuilder()
         let word = if self.text(self.node_module(at), at).starts_with("for") { "for" } else { "while" }
-        try! out.append(": this `")
-        try! out.append(word)
-        try! out.append("` can end with no `break`, and its value is then `None`. Give a value for that case, as `(")
-        try! out.append(word)
-        try! out.append(" … \{ … \}) ?? other`")
+        if name.len() == 0 {
+            try! out.append(": this `")
+            try! out.append(word)
+            try! out.append("` can end with no `break`, and its value is then `None`. Give a value for that case, as `(")
+            try! out.append(word)
+            try! out.append(" … \{ … \}) ?? other`")
+        } else {
+            try! out.append(": `")
+            try! out.append(name)
+            try! out.append("` comes from a `")
+            try! out.append(word)
+            try! out.append("` that can end with no `break` and then gives `None`: write `guard let x = ")
+            try! out.append(name)
+            try! out.append(" else \{ … \}` to leave in that case, write `if let x = ")
+            try! out.append(name)
+            try! out.append(" \{ … \}` to use it only when it is there, or give a value for that case, as `")
+            try! out.append(name)
+            try! out.append(" ?? other`")
+        }
         if word.equals("while") {
             try! out.append(", or write `while \{ … \}`, which ends only by a `break`")
         }
         out.build()
+    }
+
+    // The value a `let` gives the name `e`, when `e` is a local that one binds
+    // as a whole with no pattern around it; -1 otherwise.
+    func let_value_of(&self, e: Int) -> Int {
+        let leaf = self.res.first_leaf(e)
+        let b = self.binding_at(leaf)
+        if b.kind != ResBindKind.Local || b.node < 0 {
+            return -1
+        }
+        let path = self.path_to(b.node)
+        var k = path.len()
+        while k > 0 {
+            k = k - 1
+            if self.has_alt(path[k], Alt.Stmt_Let_Immutable) || self.has_alt(path[k], Alt.Stmt_Let_Mutable) {
+                let target = self.res.first_node_child(path[k])
+                if self.has_alt(path[k], Alt.Stmt_Let_Immutable) && target >= 0 &&
+                   self.has_alt(target, Alt.Stmt_BindingName) && self.res.first_leaf(target) == b.node {
+                    return self.res.last_node_child(path[k])
+                }
+                return -1
+            }
+        }
+        -1
     }
 
     // The innermost loop's count of `break`s, as it closes.
@@ -11752,7 +11837,7 @@ extension TcProgram {
             k = k + 1
         }
         self.check_optional_binding(e, target, subject, PatternHead.WhileLet)
-        let t = self.check_loop_body(block, want, true)
+        let t = self.check_loop_body(e, block, want, true)
         self.set_type(e, t, false)
     }
 
@@ -11770,7 +11855,7 @@ extension TcProgram {
                 continue
             }
             if self.has_alt(c, Alt.Stmt_Block) {
-                t = self.check_loop_body(c, want, true)
+                t = self.check_loop_body(e, c, want, true)
             } else {
                 self.check_head(c, PatternHead.WhileLet)
             }
@@ -11843,7 +11928,7 @@ extension TcProgram {
             self.require_irrefutable(target, PatternHead.For)
             self.bind_target(target, item, TcOrigin.Temporary)
         }
-        let v = self.check_loop_body(body, want, true)
+        let v = self.check_loop_body(e, body, want, true)
         self.set_type(e, v, false)
     }
 

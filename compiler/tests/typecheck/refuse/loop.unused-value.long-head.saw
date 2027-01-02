@@ -1,0 +1,10 @@
+// refuses: loop.unused-value at 8:127
+// errors: 1
+// message: as in `let found = for …`
+// a head too long to quote is left at its keyword
+
+func main() {
+    let numbers_that_are_scanned_for_a_match: Vector<Int> = [1, 2, 3]
+    for a_number_with_a_rather_long_name in numbers_that_are_scanned_for_a_match { if a_number_with_a_rather_long_name == 2 { break a_number_with_a_rather_long_name } }
+    print("done")
+}

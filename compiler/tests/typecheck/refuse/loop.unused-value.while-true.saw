@@ -1,0 +1,10 @@
+// refuses: loop.unused-value at 8:33
+// errors: 1
+// message: as in `let found = while { … }`
+// a `while { }` has no head to quote
+
+func main() {
+    var i = 0
+    while { i += 1; if i == 4 { break i } }
+    print("done")
+}

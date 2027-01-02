@@ -1,0 +1,11 @@
+// refuses: loop.unused-value at 9:37
+// errors: 1
+// message: as in `let found = while …`
+// a head that goes over lines is left at its keyword
+
+func main() {
+    var i = 0
+    while (i < 9
+           && i > -1) { if i == 4 { break i }; i += 1 }
+    print("done")
+}

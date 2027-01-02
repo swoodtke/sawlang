@@ -1,0 +1,80 @@
+// The spellings that the refusals of a loop's value tell the reader to write
+// (`type.mismatch` at a loop or a name bound to one, `loop.unused-value`), each
+// written in every kind of loop and every place the value goes: the program is
+// accepted.
+
+struct Holder { n: Int }
+
+func take(n: Int) { print(n) }
+
+// `found ?? other`, in each place a value goes.
+func defaults(v: &Vector<Int>) -> Int {
+    let found = for n in v { if n == 2 { break n } }
+    take(found ?? 0)
+    var t = 0
+    t = found ?? 0
+    let b = Holder(n: found ?? 0)
+    print("v={found ?? 0}")
+    print((found ?? 0) + b.n + t)
+    return found ?? 0
+}
+
+// `guard let x = found else { … }` and `if let x = found { … }`, for a `for`, a
+// `while` with a condition, a `while let` and a loop inside a loop.
+func unwrapped(v: &Vector<Int>) -> Int {
+    let by_for = for n in v { if n == 2 { break n } }
+    guard let a = by_for else { return -1 }
+    var i = 0
+    let by_while = while i < 9 { if i == 4 { break i }; i += 1 }
+    var total = a
+    if let b = by_while { total += b }
+    var o: Int? = 5
+    let by_let = while let x = o { if x > 3 { break x }; o = None }
+    guard let c = by_let else { return -2 }
+    let outer = for p in v {
+        let inner = for q in v { if p * q == 4 { break q } }
+        if let x = inner { break x }
+    }
+    if let d = outer { total += d }
+    return total + c
+}
+
+// A second name for a loop's value says the same.
+func twice(v: &Vector<Int>) -> Int {
+    let found = for n in v { if n == 2 { break n } }
+    let again = found
+    return again ?? 0
+}
+
+// `while { … }` where the loop cannot run out, in place of the loop with a
+// condition or a pattern.
+func infinite() -> Int {
+    var i = 0
+    let found = while { if i == 4 { break i }; i += 1 }
+    take(found)
+    var o: Int? = 5
+    let by_let = while { if let x = o { if x > 3 { break x } }; o = None }
+    return found + by_let
+}
+
+// The loop named as `loop.unused-value` spells it, and the `break` with no value.
+func named(v: &Vector<Int>) -> Int {
+    var i = 0
+    let by_for = for n in v { if n == 2 { break n } }
+    let by_while = while i < 9 { if i == 4 { break i }; i += 1 }
+    var o: Int? = 5
+    let by_let = while let x = o { if x > 3 { break x }; o = None }
+    let by_true = while { i += 1; if i > 6 { break i } }
+    for n in v { if n == 2 { break } }
+    while i < 12 { if i == 10 { break }; i += 1 }
+    return (by_for ?? 0) + (by_while ?? 0) + (by_let ?? 0) + by_true
+}
+
+func main() {
+    let v: Vector<Int> = [1, 2, 3]
+    print(defaults(&v))
+    print(unwrapped(&v))
+    print(twice(&v))
+    print(infinite())
+    print(named(&v))
+}

@@ -1,0 +1,10 @@
+// refuses: loop.unused-value at 8:31
+// errors: 1
+// message: as in `let found = while i < 9 { … }`
+// a `while` with a condition quotes it
+
+func main() {
+    var i = 0
+    while i < 9 { if i == 4 { break i }; i += 1 }
+    print("done")
+}

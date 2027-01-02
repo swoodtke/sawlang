@@ -1,0 +1,14 @@
+// refuses: type.mismatch at 13:10
+// errors: 1
+// message: `again` comes from a `for` that can end with no `break`
+// message: as `again ?? other`
+// a second name for the first one still says where the `?` comes from
+
+func take(n: Int) { print(n) }
+
+func main() {
+    let v: Vector<Int> = [1, 2, 3]
+    let at = for n in v { if n == 2 { break n } }
+    let again = at
+    take(again)
+}

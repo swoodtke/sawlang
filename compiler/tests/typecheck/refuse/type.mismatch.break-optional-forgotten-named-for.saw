@@ -1,0 +1,14 @@
+// refuses: type.mismatch at 13:10
+// errors: 1
+// message: `at` comes from a `for` that can end with no `break` and then gives `None`
+// message: write `guard let x = at else { … }` to leave in that case, write `if let x = at { … }`
+// message: as `at ?? other`
+// a loop that can run out, named and then read as an `Int`: the refusal says where the `?` comes from
+
+func take(n: Int) { print(n) }
+
+func main() {
+    let v: Vector<Int> = [1, 2, 3]
+    let at = for n in v { if n == 2 { break n } }
+    take(at)
+}

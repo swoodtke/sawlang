@@ -360,6 +360,10 @@ public struct TcLoopValue {
     valued: Int
     // Whether a value was refused where it stands.
     failed: Bool
+    // The loop's node and its body's, whose span between them is the head a
+    // refusal may quote.
+    node: Int
+    body: Int
 }
 
 extension TcLoopValue: NoCopy {}

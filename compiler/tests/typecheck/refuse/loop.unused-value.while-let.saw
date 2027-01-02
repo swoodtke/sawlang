@@ -1,0 +1,10 @@
+// refuses: loop.unused-value at 8:34
+// errors: 1
+// message: as in `let found = while let x = o { … }`
+// a `while let` keeps its head in the advice
+
+func main() {
+    var o: Int? = 5
+    while let x = o { if x > 3 { break x }; o = None }
+    print("done")
+}

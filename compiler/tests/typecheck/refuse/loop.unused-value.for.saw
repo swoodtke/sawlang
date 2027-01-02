@@ -1,0 +1,10 @@
+// refuses: loop.unused-value at 8:30
+// errors: 1
+// message: as in `let found = for n in v { … }`
+// a `for` is named with a `for`, and the head it has
+
+func main() {
+    let v: Vector<Int> = [1, 2, 3]
+    for n in v { if n == 2 { break n } }
+    print("done")
+}
