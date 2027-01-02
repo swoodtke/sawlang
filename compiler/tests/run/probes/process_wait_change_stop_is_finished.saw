@@ -18,6 +18,7 @@ extern "C" {
 static ROUNDS: Int = 300_000
 static ENOUGH_SECONDS: UInt64 = 10
 static MOST_SECONDS: UInt64 = 8
+static LATE_SECONDS: UInt64 = 20
 static LIFETIME_SECONDS: UInt32 = 50
 
 // Stops itself each time it is told to, and says so once it goes on.
@@ -42,6 +43,20 @@ func stops(child: &Child) unsafe -> Result<Bool, SystemError> {
     }
 }
 
+// What keeps a program that was let go on from saying so: it was only slow, or a second `SIGCONT` frees it, or none does.
+func held_by(child: &var Child, i: Int, resume: SystemSignal) unsafe -> Result<String, SystemError> {
+    let began = Instant.now()
+    match try child.stdout!.read_until("went on {i}\n", timeout: Duration.secs(LATE_SECONDS)) {
+        case Value(_) -> { return "it did {MOST_SECONDS + began.elapsed().as_secs()} s later, by itself" },
+        case TimedOut -> {}
+    }
+    try child.signal(resume)
+    match try child.stdout!.read_until("went on {i}\n", timeout: Duration.secs(MOST_SECONDS)) {
+        case Value(_) -> "it did at a second SIGCONT",
+        case TimedOut -> "nor at a second SIGCONT"
+    }
+}
+
 func parent() unsafe -> Result<Void, SystemError> {
     alarm(LIFETIME_SECONDS)
     var command = Command(program: try Env.executable_path())
@@ -59,7 +74,8 @@ func parent() unsafe -> Result<Void, SystemError> {
         match try child.stdout!.read_until("went on {i}\n", timeout: Duration.secs(MOST_SECONDS)) {
             case Value(_) -> {},
             case TimedOut -> {
-                print("round {i}: a stop was heard: {stopped}, and after its SIGCONT the program did not go on")
+                let why = try held_by(&var child, i, resume)
+                print("round {i}, {began.elapsed().as_millis()} ms in: a stop was heard: {stopped}, and after its SIGCONT the program did not go on; {why}")
                 return
             }
         }

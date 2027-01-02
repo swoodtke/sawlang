@@ -1161,14 +1161,52 @@ long __saw_rt_proc_exit_status(long pid) {
     return -__saw_classify_code(EAGAIN);
 }
 
+/* The stops that `__saw_rt_proc_change` took before the system had finished them, each the child's
+ * pid above its signal, 0 for a free place. The system reports a taken stop no more, so it is said
+ * from here once the child is suspended. An entry goes as soon as anything else is said of its
+ * child, so one that outlives its child says nothing of a later child with the same pid: a stop of
+ * that one is reported by the system first. */
+#define SAW_OWED_STOPS 64
+static uint64_t saw_owed_stops[SAW_OWED_STOPS];
+
+/* Held over each `__saw_rt_proc_change`, whose questions never wait. Of two threads that ask about
+ * one child, the second would otherwise drop the stop that the first has just kept: it looked before
+ * that stop was taken, and says what it looked at after. */
+static pthread_mutex_t saw_change_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+/* Keeps the stop of `pid` by `number` to be said later: 0 when there is no place. */
+static int saw_owe_stop(long pid, int number) {
+    for (int i = 0; i < SAW_OWED_STOPS; i++) {
+        if (saw_owed_stops[i] != 0) continue;
+        saw_owed_stops[i] = (uint64_t)pid << 32 | (uint64_t)number;
+        return 1;
+    }
+    return 0;
+}
+
+/* Takes the kept stop of `pid`: its signal, or 0 for none. With
+ * `finished` a stop that the system has not finished yet stays. */
+static int saw_take_owed_stop(long pid, int finished) {
+    for (int i = 0; i < SAW_OWED_STOPS; i++) {
+        uint64_t owed = saw_owed_stops[i];
+        if (owed >> 32 != (uint64_t)pid) continue;
+        if (finished && saw_stop_unfinished(pid)) return 0;
+        saw_owed_stops[i] = 0;
+        return (int)(owed & 0xffffffff);
+    }
+    return 0;
+}
+
 /* What happened to the child `pid` that has not been said: rt/ABI.md. The end is
  * asked first, without taking it, so that a stop nobody heard of never hides
  * it. A stop or a continue is looked at before it is taken, so that a stop the system
  * has not finished is left for the next call, and the third call takes it, which is
- * what says it once. Linux answers ECHILD to a question about stops alone once the
+ * what says it once. What it takes can still be another stop than the one looked at, and
+ * macOS answers a question about a continue alone with a stop when the child stops again
+ * meanwhile, so a taken stop is asked about too, and kept when it is not finished
+ * (`saw_owed_stops`). Linux answers ECHILD to a question about stops alone once the
  * child has ended, and the end is then asked again. */
-long __saw_rt_proc_change(long pid) {
-    if (pid < 1 || pid > INT_MAX) return -__saw_classify_code(EINVAL);
+static long saw_change_of(long pid) {
     siginfo_t info;
     for (;;) {
         memset(&info, 0, sizeof info);
@@ -1177,6 +1215,7 @@ long __saw_rt_proc_change(long pid) {
             return -__saw_rt_last_syserror();
         }
         if (info.si_pid != 0) {
+            (void)saw_take_owed_stop(pid, 0);
             if (info.si_code == CLD_EXITED) return info.si_status & 255;
             if (info.si_code == CLD_KILLED || info.si_code == CLD_DUMPED) return 256 + info.si_status;
         }
@@ -1185,7 +1224,10 @@ long __saw_rt_proc_change(long pid) {
             if (errno == EINTR || errno == ECHILD) continue;
             return -__saw_rt_last_syserror();
         }
-        if (info.si_pid == 0) return -__saw_classify_code(EAGAIN);
+        if (info.si_pid == 0) {
+            int owed = saw_take_owed_stop(pid, 1);
+            return owed != 0 ? 512 + owed : -__saw_classify_code(EAGAIN);
+        }
         if (info.si_code == CLD_STOPPED && saw_stop_unfinished(pid)) return -__saw_classify_code(EAGAIN);
         /* Only the kind that was looked at: a child that went on and stopped again meanwhile has
          * a stop that nobody asked about. */
@@ -1196,9 +1238,22 @@ long __saw_rt_proc_change(long pid) {
             return -__saw_rt_last_syserror();
         }
         if (info.si_pid == 0) return -__saw_classify_code(EAGAIN);
+        (void)saw_take_owed_stop(pid, 0);
         if (info.si_code == CLD_CONTINUED) return 1024;
-        if (info.si_code == CLD_STOPPED) return 512 + info.si_status;
+        if (info.si_code == CLD_STOPPED) {
+            /* With no place left the stop is said at the system's word, rather than never. */
+            if (saw_stop_unfinished(pid) && saw_owe_stop(pid, info.si_status)) return -__saw_classify_code(EAGAIN);
+            return 512 + info.si_status;
+        }
     }
+}
+
+long __saw_rt_proc_change(long pid) {
+    if (pid < 1 || pid > INT_MAX) return -__saw_classify_code(EINVAL);
+    pthread_mutex_lock(&saw_change_mutex);
+    long answer = saw_change_of(pid);
+    pthread_mutex_unlock(&saw_change_mutex);
+    return answer;
 }
 
 #ifdef __APPLE__

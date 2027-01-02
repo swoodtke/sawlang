@@ -2074,7 +2074,10 @@ WCONTINUED | WNOWAIT | WNOHANG`, and again for the kind it found without `WNOWAI
 which takes it. Between the two, macOS is asked whether a child it reports as stopped
 is suspended (`task_name_for_pid` and `task_info`), since it reports a stop first and
 suspends the child after, and reports one of a child that a signal met in its `execve`,
-which runs on; a child it will not say this of, another user's, is taken as stopped. Linux answers `ECHILD` to the second when the child has ended since the first,
+which runs on; a child it will not say this of, another user's, is taken as stopped. The
+same is asked of a stop once it is taken, since macOS can answer the question for a
+continue alone with a stop that came meanwhile. The system reports that stop no more, so
+the body keeps one that is not finished and says it at a later call, once it is. Linux answers `ECHILD` to the second when the child has ended since the first,
 and the call then asks again. It installs no handler and changes no disposition, and
 several waits on one child each have the end. *sawos:* one `Wait` at `procd` that is not held, with `WNOHANG`, for the end
 with `WNOWAIT` and for the other two with `WUNTRACED` and `WCONTINUED`.

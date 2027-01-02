@@ -1,0 +1,70 @@
+// probe: stated
+// about: `__saw_rt_proc_change`, asked with no rest about a program that stops itself over and over, says a stop only once it is finished, also one that comes while it takes the continue before it: a `SIGCONT` sent at each answer always lets the program go on, conformance row K389 (SL-1567)
+// speeds: -O0 -O2
+// prints: each stop said and each gone on from: true
+// macOS can answer a question about a continue alone with a stop that came meanwhile, which it then reports no more. `wait_change`
+// rests between its looks and meets that seldom; here a look falls into the moment often. A program that stays suspended
+// after its `SIGCONT` stops no more, so the next stop is the sign that it went on.
+import std.env.{Env}
+import std.process.{Command}
+import std.signal.{Signal, SystemSignal}
+import std.systemerror.{SystemError}
+import std.time.{Instant}
+
+extern "C" {
+    func __saw_rt_proc_change(pid: Int) -> Int
+    func alarm(seconds: UInt32) -> UInt32
+}
+
+static WOULD_BLOCK: Int = -1
+static CONTINUED: Int = 1024
+static STOPPED_BIAS: Int = 512
+static ROUNDS: Int = 400_000
+static ENOUGH_SECONDS: UInt64 = 8
+static MOST_SECONDS: UInt64 = 8
+static LIFETIME_SECONDS: UInt32 = 40
+
+func stopper() unsafe {
+    alarm(LIFETIME_SECONDS)
+    while { try! Signal.TerminalStop.send_to_self() }
+}
+
+// The next answer that is no continue; `WOULD_BLOCK` when nothing else came within the limit.
+func next_stop(pid: Int) unsafe -> Int {
+    let began = Instant.now()
+    while began.elapsed() < Duration.secs(MOST_SECONDS) {
+        let answer = __saw_rt_proc_change(pid)
+        if answer != WOULD_BLOCK && answer != CONTINUED { return answer }
+    }
+    WOULD_BLOCK
+}
+
+func parent() unsafe -> Result<Void, SystemError> {
+    alarm(LIFETIME_SECONDS)
+    var command = Command(program: try Env.executable_path())
+    try! command.arg("stopper")
+    command.new_process_group()
+    command.kill_on_drop()
+    let child = try command.spawn()
+    let resume = SystemSignal.named("CONT")!
+    let began = Instant.now()
+    for i in 0..ROUNDS {
+        if began.elapsed() > Duration.secs(ENOUGH_SECONDS) { break }
+        let answer = next_stop(child.pid())
+        if answer <= STOPPED_BIAS {
+            print("after {i} stops, each answered with a SIGCONT, the seam says {answer} and no stop")
+            return
+        }
+        try child.signal(resume)
+    }
+    print("each stop said and each gone on from: true")
+    return
+}
+
+func main() -> Result<Void, SystemError> {
+    match Env.argument(1) {
+        case Ok(_) -> stopper(),
+        case Err(_) -> { try parent() }
+    }
+    return
+}
