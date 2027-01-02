@@ -16,7 +16,7 @@
 /// `NoCopy`, since a copy would be a second set of bookkeeping over the same
 /// region and would hand one chunk out twice. Keep it where it lives and lend
 /// it as `&` to every slab function.
-public struct SlabHead {
+public struct SlabHead: NoCopy {
     /// How many chunks the never-used tail has handed out so far.
     ///
     /// It only grows and stops at the chunk count.
@@ -24,8 +24,6 @@ public struct SlabHead {
     /// The address of the most recently freed chunk, or 0 when none is free.
     free: Atomic<Int>
 }
-
-extension SlabHead: NoCopy {}
 
 /// Hands out one uninitialized chunk, or `None` when the slab is exhausted.
 ///

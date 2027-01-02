@@ -621,14 +621,12 @@ struct TaskTicket {
 //   GroupCore.complete (removes)
 //   GroupCore.live_count (has_live, live_besides)
 //   GroupCore.next_live (group_on_this_stack, sweep_passes, idle, SleepQueue.rebuild, worker_turn)
-struct LiveSlots {
+struct LiveSlots: NoCopy {
     low: Vector<UInt64>
     mid: Vector<UInt64>
     high: Vector<UInt64>
     count: Int
 }
-
-extension LiveSlots: NoCopy {}
 
 extension LiveSlots {
     init() -> LiveSlots {
@@ -792,7 +790,7 @@ public struct TaskGroup {
 // its owner thread's list, a pool's workers and the walks. It lives in a heap
 // block that never moves, so the group's handle can; a pool's lock, condition
 // variable and timers follow it in the same block (`pool_gate_offset`).
-struct GroupCore {
+struct GroupCore: NoCopy {
     slots: Vector<TaskSlot>
     free: Vector<Int>
     // The slots that hold a live task, written with the run queue's lock held,
@@ -854,8 +852,6 @@ struct GroupCore {
     // touches it.
     poking: Bool
 }
-
-extension GroupCore: NoCopy {}
 
 extension GroupCore {
     // An empty core: cooperative with `lock` 0, or a pool's of `threads`
@@ -1129,15 +1125,13 @@ func queue_cond(at: UnsafePointer<GroupCore>) unsafe -> UnsafePointer<UInt8> {
 
 // A pool's timer bookkeeping, under its lock, which sits in the block beside
 // its lock and condition variable, so a cooperative group carries none.
-struct PoolTimers {
+struct PoolTimers: NoCopy {
     // How many timer parks the pool's tasks have recorded: the count its
     // sleeps take their order from (`take_sleep_order`).
     sleeps: UInt64
     // The pool's timer parks in the sleep order (`pool_turn`).
     wake: SleepQueue
 }
-
-extension PoolTimers: NoCopy {}
 
 static_assert(alignof<PoolTimers>() <= QUEUE_GATE_ALIGN, "a pool's timers follow its gate's slots")
 
@@ -1369,7 +1363,7 @@ func handle_released(group: UnsafePointer<GroupCore>) unsafe {
 //
 // A record is never freed: a walk on another thread may be reading it at any
 // time. Once its thread ends it is reusable, and a later thread claims it.
-struct ExecutorRecord {
+struct ExecutorRecord: NoCopy {
     // The address of the first group this thread registered, threaded through
     // each group's `next`, or 0.
     groups: Int
@@ -1484,8 +1478,6 @@ struct ExecutorRecord {
     // (`charge_thread_bound`). Only its own thread reads or writes it.
     pool_task: Int
 }
-
-extension ExecutorRecord: NoCopy {}
 
 // A walk's mark in a latch, which is no record's address.
 static WALK_HOLDER: Int = -1
@@ -3192,7 +3184,7 @@ extension SleepEntry {
 // where one whose task has moved on is dropped. A thread's executor record
 // keeps one over its cooperative groups (`ExecutorRecord.wake`), a pool one
 // over its own slots, under its lock.
-struct SleepQueue {
+struct SleepQueue: NoCopy {
     entries: Vector<SleepEntry>
     // Whether the entries hold every timer park of the run queues: false until
     // the first build, and once a park was recorded that no `note` saw.
@@ -3204,8 +3196,6 @@ struct SleepQueue {
     // How many entries the last build made.
     built: Int
 }
-
-extension SleepQueue: NoCopy {}
 
 extension SleepQueue {
     init() -> SleepQueue {

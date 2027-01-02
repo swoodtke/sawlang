@@ -62,7 +62,7 @@ enum LockState: Int {
 /// Locking is not reentrant. A thread that takes the lock again through
 /// another name while holding it, with `lock` or `try_lock`, panics rather
 /// than spinning for itself.
-public struct SpinLock<T> {
+public struct SpinLock<T>: NoCopy {
     private state: Atomic<Int>,
     // The holder's identity, or zero. Only the holder writes its own
     // identity here, and it clears it before releasing, so a thread that
@@ -77,8 +77,6 @@ extension SpinLock<T: Send>: UnsafeSync {}
 
 // Zero is an unlocked word with no owner over a zeroed payload.
 extension SpinLock<T: ZeroInit>: ZeroInit {}
-
-extension SpinLock<T>: NoCopy {}
 
 extension SpinLock<T> {
     /// Creates an unlocked lock owning `value`.

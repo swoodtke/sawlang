@@ -723,7 +723,7 @@ enum CommandGroup {
 /// Each of the child's standard streams is this process's own unless a `pipe_`,
 /// `discard_`, `redirect_` or `merge_` method says otherwise, and the last call
 /// for a stream wins.
-public struct Command {
+public struct Command: NoCopy {
     // The program's name as a message shows it, and its bytes: a `Path` is
     // text with the NUL after it, which an argument vector needs.
     private program: String
@@ -794,7 +794,8 @@ extension CommandOutput {
 
 /// What a command that ran to completion wrote, as the bytes it wrote, and how
 /// it ended.
-public struct CommandByteOutput {
+@synthesize
+public struct CommandByteOutput: ExplicitCopy {
     /// The child's standard output, exactly as it wrote it.
     stdout: Data
     /// The child's standard error, exactly as it wrote it, or empty when the
@@ -805,9 +806,6 @@ public struct CommandByteOutput {
     /// How the child ended, which tells a signal from an exit code.
     status: ExitStatus
 }
-
-@synthesize
-extension CommandByteOutput: ExplicitCopy {}
 
 extension CommandByteOutput {
     /// Returns whether the child exited with code 0.
@@ -2815,8 +2813,6 @@ func process_names(entry: &Data, name: &SystemText) unsafe -> Bool {
     at[n] == 0 || at[n] == NAME_END
 }
 
-extension Command: NoCopy {}
-
 /// The reading end of a pipe from a child, `Child.stdout` or `Child.stderr`.
 ///
 /// It cannot be copied, and dropping it closes it: the child's next write then
@@ -2828,7 +2824,7 @@ extension Command: NoCopy {}
 ///
 /// To read one stream while something else happens to the child, take the reader
 /// out of its `Child` and give it to a task: `child.stdout.take()!`.
-public struct PipeReader {
+public struct PipeReader: NoCopy {
     private pipe: ProcessDescriptor
     // What was read and not handed out yet.
     private held: Data
@@ -2839,8 +2835,6 @@ public struct PipeReader {
     // output on every system: macOS reads 0 there, and Linux reads `EIO`.
     private on_terminal: Bool
 }
-
-extension PipeReader: NoCopy {}
 
 extension PipeReader {
     /// Returns the next bytes the child printed, waiting until some arrive.
@@ -3064,13 +3058,11 @@ extension PipeReader {
 /// A child that prints while it reads may stop reading until somebody takes its
 /// output, so a program that writes much to one reads from it at the same time, in
 /// another task, or lets `Command.output(input:)` do both.
-public struct PipeWriter {
+public struct PipeWriter: NoCopy {
     // Closed once below zero.
     private pipe: ProcessDescriptor
     private program: String
 }
-
-extension PipeWriter: NoCopy {}
 
 extension PipeWriter {
     // The writer of a duplicate of this process's end of a pseudo-terminal (`PseudoTerminal.open`),

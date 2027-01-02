@@ -64,14 +64,12 @@ static EEXIST: Int = 17
 // cascade's count). `calloc` is what makes the counter start at zero: an
 // all-zero `Atomic<Int>` is `Atomic(0)`, so there is no construction to write
 // into raw storage.
-struct Reactor {
+struct Reactor: NoCopy {
+    // `Atomic` is NoCopy, so the struct holding one states its policy.
     fd: Int
     wake_fd: Int
     waiters: Atomic<Int>
 }
-
-// `Atomic` is NoCopy, so the struct holding one states its policy.
-extension Reactor: NoCopy {}
 
 // A 16-byte stack vehicle for the epoll_event — big enough for the unpacked
 // layout too, and zeroed, so the padding an aarch64 event carries is defined.

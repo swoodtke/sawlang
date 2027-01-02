@@ -69,7 +69,9 @@ func stringbuilder_checked_text(text: UnsafeConstPointer<Int8>, count: Int) unsa
 }
 
 /// A buffer of UTF-8 text, growable or over fixed storage.
-public struct StringBuilder {
+public struct StringBuilder: UnsafeSend, UnsafeSync {
+    // The buffer pointer blocks the derivation, but a builder owns its bytes: every
+    // mutation is a `&var self` method, and no `&self` method writes.
     private buffer: UnsafePointer<Int8>?  // `render_fixed` reads this as field 0; moving it changes codegen
     private length: Int
     private capacity: Int
@@ -79,11 +81,6 @@ public struct StringBuilder {
     // The `BuilderMark`s that hold.
     private marks: UInt8
 }
-
-// The buffer pointer blocks the derivation, but a builder owns its bytes: every
-// mutation is a `&var self` method, and no `&self` method writes.
-extension StringBuilder: UnsafeSend {}
-extension StringBuilder: UnsafeSync {}
 
 extension StringBuilder {
     /// Creates an empty growable builder, which allocates nothing until text

@@ -127,7 +127,8 @@ extension TomlPosition: Printable {
 
 /// What a `TomlValue` holds, for the reads that name a kind. Both integer
 /// cases are `Integer`.
-public enum TomlKind {
+@synthesize
+public enum TomlKind: Equatable {
     /// A string.
     case Text,
     /// An integer, signed or unsigned.
@@ -142,10 +143,6 @@ public enum TomlKind {
     case Array,
     /// A table.
     case Table
-}
-
-@synthesize
-extension TomlKind: Equatable {
 }
 
 extension TomlKind: Printable {
@@ -228,17 +225,14 @@ public enum TomlValue: NoCopy {
 // How a table came to exist. It decides which later definitions may extend
 // it: a header never extends `Dotted` or `Inline`, and a dotted key extends
 // `Dotted` and `Implied` only, an `Implied` one becoming `Dotted`.
-enum TableOrigin {
+@synthesize
+enum TableOrigin: Equatable {
     case Root,
     case Header,
     case Implied,
     case Dotted,
     case Inline,
     case Element
-}
-
-@synthesize
-extension TableOrigin: Equatable {
 }
 
 // A value with where it starts.
@@ -292,7 +286,8 @@ public struct TomlDoc: NoCopy {
 // =============================================================================
 
 /// What stopped a read.
-public enum TomlErrorKind {
+@synthesize
+public enum TomlErrorKind: Equatable {
     /// The text is not TOML at this point.
     case Syntax,
     /// An unknown escape, a control character, or a string not closed.
@@ -317,10 +312,6 @@ public enum TomlErrorKind {
     case Missing,
     /// The allocator refused a container.
     case Alloc
-}
-
-@synthesize
-extension TomlErrorKind: Equatable {
 }
 
 /// Why a read failed and where: the line and column of the text it refers to.

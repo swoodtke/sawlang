@@ -113,7 +113,7 @@ struct ChannelNode<T> {
 /// carries the allocator's own refusal when a queue node or a blocked
 /// receiver's gate cannot be made. `System` carries the operating system's
 /// refusal of that gate's lock.
-public enum ChannelError {
+public enum ChannelError: Error {
     /// Nothing is queued yet and the channel is open. It is `try_receive`'s
     /// normal answer to a poll, not a failure, and the call never suspends.
     case Empty,
@@ -166,8 +166,6 @@ extension ChannelError: Printable {
         }
     }
 }
-
-extension ChannelError: Error {}
 
 /// A handle onto an unbounded queue of `T` messages, shared by every copy of
 /// the handle.

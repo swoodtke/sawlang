@@ -53,14 +53,12 @@ extern "C" {
 // blocking `kevent` call on it (the cascade's count, see the header). `calloc`
 // is what makes the counter start at zero: an all-zero `Atomic<Int>` is
 // `Atomic(0)`, so there is no construction to write into raw storage.
-struct Reactor {
+struct Reactor: NoCopy {
+    // `Atomic` is NoCopy, so the struct holding one states its policy. A Reactor
+    // is only ever reached through its instance pointer anyway.
     fd: Int
     waiters: Atomic<Int>
 }
-
-// `Atomic` is NoCopy, so the struct holding one states its policy. A Reactor
-// is only ever reached through its instance pointer anyway.
-extension Reactor: NoCopy {}
 
 // struct kevent64_s { u64 ident; i16 filter; u16 flags; u32 fflags; i64 data;
 //                     u64 udata; u64 ext[2]; } — 48 bytes, natural layout.

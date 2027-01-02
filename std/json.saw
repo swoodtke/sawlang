@@ -82,13 +82,11 @@ static WRITE_DEPTH: Int = 64
 // =============================================================================
 
 // The text being written, and how deep the open arrays and objects nest.
-struct JsonWriter {
+struct JsonWriter: NoCopy {
     out: StringBuilder
     depth: Int
     max_depth: Int
 }
-
-extension JsonWriter: NoCopy {}
 
 extension JsonWriter {
     init(max_depth: Int) -> JsonWriter {
@@ -559,7 +557,8 @@ func json_decoded(r: Result<Void, AllocError>, at: Int) -> Result<Void, DecodeEr
 /// the order a document gave them is not kept.
 ///
 /// `copy()` is deep, through every array and object.
-public enum JsonValue {
+@synthesize
+public enum JsonValue: ExplicitCopy {
     case Null,
     case Bool(value: Bool),
     case Number(value: Int),
@@ -568,9 +567,6 @@ public enum JsonValue {
     case Array(items: Vector<JsonValue>),
     case Object(fields: Map<String, JsonValue>)
 }
-
-@synthesize
-extension JsonValue: ExplicitCopy {}
 
 extension JsonValue {
     /// Parses `text` as one JSON value, with only whitespace after it.
@@ -876,15 +872,13 @@ struct JsonLevel {
 /// A struct is written as an array of its fields. A map key that is not text,
 /// and any byte string, is `EncodeFault.Unsupported`. `finish` returns the
 /// text once every array and object is closed.
-public struct JsonEncoder {
+public struct JsonEncoder: NoCopy {
     private writer: JsonWriter
     private levels: Vector<JsonLevel>
     // Set once the top-level value is complete, so a further item is a
     // miscount instead of landing past the outermost close.
     private done: Bool
 }
-
-extension JsonEncoder: NoCopy {}
 
 extension JsonEncoder {
     /// Creates an encoder over an empty buffer.
@@ -1042,12 +1036,10 @@ struct JsonDecoderLevel {
 /// bounded lookahead that never recurses, and every byte is validated when a
 /// typed read reaches it. `finish` refuses anything but whitespace after the
 /// top-level value.
-public struct JsonDecoder {
+public struct JsonDecoder: NoCopy {
     private reader: JsonReader
     private levels: Vector<JsonDecoderLevel>
 }
-
-extension JsonDecoder: NoCopy {}
 
 extension JsonDecoder {
     /// Opens `text` for reading, positioned at its first token.

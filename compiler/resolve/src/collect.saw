@@ -181,9 +181,7 @@ extension ResProgram {
         // `NoMove` is a reserved name, so no declaration of it can stand where a
         // stale conformance would bind it.
         let spelled = self.name_text(name)
-        // The one exemption is std's private placeholder, which the seed's lang table still looks up.
-        let placeholder = vis != ResVis.Public && self.name_text(self.modules[m].name).equals("std.prelude")
-        if spelled.equals("NoMove") && not placeholder {
+        if spelled.equals("NoMove") {
             self.refuse(leaf, "name.retired", res_retired_hint(spelled))
         }
         let info = self.modules[m]

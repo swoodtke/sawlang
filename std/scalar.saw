@@ -11,7 +11,7 @@ static SURROGATE_MAX: Int = 0xDFFF
 
 /// Why an integer is not a Unicode scalar value. Each case carries the number
 /// it refused.
-public enum InvalidScalar {
+public enum InvalidScalar: Error {
     /// Outside `0..0x10FFFF`: negative, or past the last code point.
     case OutOfRange(value: Int),
     /// Inside the UTF-16 surrogate block `0xD800..0xDFFF`, which UTF-8 does
@@ -36,10 +36,8 @@ extension InvalidScalar: Printable {
     }
 }
 
-extension InvalidScalar: Error {}
-
 /// Why a string is not one character, as `Scalar(character:)` reads it.
-public enum CharacterError {
+public enum CharacterError: Error {
     /// The string is empty.
     case Empty,
     /// The string holds `count` scalars, two or more.
@@ -62,8 +60,6 @@ extension CharacterError: Printable {
         }
     }
 }
-
-extension CharacterError: Error {}
 
 /// One Unicode scalar value.
 ///

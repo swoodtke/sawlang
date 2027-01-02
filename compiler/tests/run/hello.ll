@@ -918,7 +918,7 @@ bb1:
   call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 40, i1 false)
   ret void
 bb2:
-  call void @__saw_fail(ptr @.bytes.5, i64 17, i64 105, ptr @.bytes.6, i64 68)
+  call void @__saw_fail(ptr @.bytes.5, i64 17, i64 102, ptr @.bytes.6, i64 68)
   unreachable
   unreachable
 bb3:
@@ -2225,7 +2225,7 @@ bb2:
   %t15 = extractvalue { i64, i1 } %t13, 1
   br i1 %t15, label %check.0, label %checked.1
 check.0:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 151)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 148)
   unreachable
 checked.1:
   store i64 %t14, ptr %l8
@@ -2235,7 +2235,7 @@ checked.1:
   %t19 = extractvalue { i64, i1 } %t17, 1
   br i1 %t19, label %check.2, label %checked.3
 check.2:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 151)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 148)
   unreachable
 checked.3:
   store i64 %t18, ptr %l9
@@ -2364,7 +2364,7 @@ bb18:
   %t77 = extractvalue { i64, i1 } %t75, 1
   br i1 %t77, label %check.5, label %checked.6
 check.5:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 161)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 158)
   unreachable
 checked.6:
   store i64 %t76, ptr %l28
@@ -2972,7 +2972,7 @@ bb3:
   %t10 = extractvalue { i64, i1 } %t8, 1
   br i1 %t10, label %check.0, label %checked.1
 check.0:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 282)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 279)
   unreachable
 checked.1:
   store i64 %t9, ptr %l5
@@ -3004,7 +3004,7 @@ bb7:
   %t24 = icmp eq i64 10, 0
   br i1 %t24, label %check.2, label %checked.3
 check.2:
-  call void @__saw_fail_divide(ptr @.bytes.5, i64 17, i64 287)
+  call void @__saw_fail_divide(ptr @.bytes.5, i64 17, i64 284)
   unreachable
 checked.3:
   %t25 = icmp eq i64 %t23, -9223372036854775808
@@ -3012,7 +3012,7 @@ checked.3:
   %t27 = and i1 %t25, %t26
   br i1 %t27, label %check.4, label %checked.5
 check.4:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 287)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 284)
   unreachable
 checked.5:
   %t28 = sdiv i64 %t23, 10
@@ -3025,7 +3025,7 @@ checked.5:
   %t33 = extractvalue { i64, i1 } %t31, 1
   br i1 %t33, label %check.6, label %checked.7
 check.6:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 288)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 285)
   unreachable
 checked.7:
   store i64 %t32, ptr %l12
@@ -3037,7 +3037,7 @@ checked.7:
   %t38 = extractvalue { i64, i1 } %t36, 1
   br i1 %t38, label %check.8, label %checked.9
 check.8:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 289)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 286)
   unreachable
 checked.9:
   store i64 %t37, ptr %l13
@@ -3054,7 +3054,7 @@ bb8:
   %t46 = extractvalue { i64, i1 } %t44, 1
   br i1 %t46, label %check.10, label %checked.11
 check.10:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 292)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 289)
   unreachable
 checked.11:
   store i64 %t45, ptr %l17
@@ -3065,7 +3065,7 @@ checked.11:
   %t51 = extractvalue { i64, i1 } %t49, 1
   br i1 %t51, label %check.12, label %checked.13
 check.12:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 292)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 289)
   unreachable
 checked.13:
   store i64 %t50, ptr %l18
@@ -3075,7 +3075,7 @@ checked.13:
   %t55 = extractvalue { i64, i1 } %t53, 1
   br i1 %t55, label %check.14, label %checked.15
 check.14:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 292)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 289)
   unreachable
 checked.15:
   store i64 %t54, ptr %l19
@@ -3186,7 +3186,7 @@ bb26:
   %t98 = icmp eq i64 %t97, 0
   br i1 %t98, label %check.16, label %checked.17
 check.16:
-  call void @__saw_fail_divide(ptr @.bytes.5, i64 17, i64 300)
+  call void @__saw_fail_divide(ptr @.bytes.5, i64 17, i64 297)
   unreachable
 checked.17:
   %t99 = icmp eq i64 %t96, -9223372036854775808
@@ -3194,7 +3194,7 @@ checked.17:
   %t101 = and i1 %t99, %t100
   br i1 %t101, label %check.18, label %checked.19
 check.18:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 300)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 297)
   unreachable
 checked.19:
   %t102 = sdiv i64 %t96, %t97
@@ -3203,7 +3203,7 @@ checked.19:
   %t104 = icmp eq i64 10, 0
   br i1 %t104, label %check.20, label %checked.21
 check.20:
-  call void @__saw_fail_divide(ptr @.bytes.5, i64 17, i64 300)
+  call void @__saw_fail_divide(ptr @.bytes.5, i64 17, i64 297)
   unreachable
 checked.21:
   %t105 = icmp eq i64 %t103, -9223372036854775808
@@ -3211,7 +3211,7 @@ checked.21:
   %t107 = and i1 %t105, %t106
   br i1 %t107, label %check.22, label %checked.23
 check.22:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 300)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 297)
   unreachable
 checked.23:
   %t108 = srem i64 %t103, 10
@@ -3222,7 +3222,7 @@ checked.23:
   %t112 = extractvalue { i64, i1 } %t110, 1
   br i1 %t112, label %check.24, label %checked.25
 check.24:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 300)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 297)
   unreachable
 checked.25:
   store i64 %t111, ptr %l38
@@ -3235,7 +3235,7 @@ checked.25:
   %t118 = extractvalue { i64, i1 } %t116, 1
   br i1 %t118, label %check.26, label %checked.27
 check.26:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 301)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 298)
   unreachable
 checked.27:
   store i64 %t117, ptr %l39
@@ -3250,7 +3250,7 @@ bb27:
   %t123 = icmp eq i64 10, 0
   br i1 %t123, label %check.28, label %checked.29
 check.28:
-  call void @__saw_fail_divide(ptr @.bytes.5, i64 17, i64 302)
+  call void @__saw_fail_divide(ptr @.bytes.5, i64 17, i64 299)
   unreachable
 checked.29:
   %t124 = icmp eq i64 %t122, -9223372036854775808
@@ -3258,7 +3258,7 @@ checked.29:
   %t126 = and i1 %t124, %t125
   br i1 %t126, label %check.30, label %checked.31
 check.30:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 302)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 299)
   unreachable
 checked.31:
   %t127 = sdiv i64 %t122, 10
@@ -3487,7 +3487,7 @@ bb2:
   %t19 = extractvalue { i64, i1 } %t17, 1
   br i1 %t19, label %check.0, label %checked.1
 check.0:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 521)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 518)
   unreachable
 checked.1:
   store i64 %t18, ptr %l4
@@ -3643,7 +3643,7 @@ bb3:
   %t19 = extractvalue { i64, i1 } %t17, 1
   br i1 %t19, label %check.0, label %checked.1
 check.0:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 508)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 505)
   unreachable
 checked.1:
   store i64 %t18, ptr %l5
@@ -3741,7 +3741,7 @@ bb6:
   %t18 = extractvalue { i64, i1 } %t16, 1
   br i1 %t18, label %check.1, label %checked.2
 check.1:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 452)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 449)
   unreachable
 checked.2:
   store i64 %t17, ptr %l8
@@ -3752,7 +3752,7 @@ checked.2:
   %t23 = extractvalue { i64, i1 } %t21, 1
   br i1 %t23, label %check.3, label %checked.4
 check.3:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 452)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 449)
   unreachable
 checked.4:
   store i64 %t22, ptr %l9
@@ -3765,7 +3765,7 @@ checked.4:
   %t30 = extractvalue { i64, i1 } %t28, 1
   br i1 %t30, label %check.5, label %checked.6
 check.5:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 452)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 449)
   unreachable
 checked.6:
   store i64 %t29, ptr %l10
@@ -3846,7 +3846,7 @@ bb19:
   %t66 = extractvalue { i64, i1 } %t64, 1
   br i1 %t66, label %check.7, label %checked.8
 check.7:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 457)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 454)
   unreachable
 checked.8:
   store i64 %t65, ptr %l20
@@ -3872,7 +3872,7 @@ bb21:
   %t80 = extractvalue { i64, i1 } %t78, 1
   br i1 %t80, label %check.9, label %checked.10
 check.9:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 464)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 461)
   unreachable
 checked.10:
   store i64 %t79, ptr %l29
@@ -3893,7 +3893,7 @@ bb23:
   %t90 = extractvalue { i64, i1 } %t88, 1
   br i1 %t90, label %check.11, label %checked.12
 check.11:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 461)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 458)
   unreachable
 checked.12:
   store i64 %t89, ptr %l23
@@ -3921,7 +3921,7 @@ bb24:
   %t105 = extractvalue { i64, i1 } %t103, 1
   br i1 %t105, label %check.13, label %checked.14
 check.13:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 462)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 459)
   unreachable
 checked.14:
   store i64 %t104, ptr %l28
@@ -4170,7 +4170,7 @@ bb3:
   %t14 = extractvalue { i64, i1 } %t12, 1
   br i1 %t14, label %check.1, label %checked.2
 check.1:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 433)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 430)
   unreachable
 checked.2:
   store i64 %t13, ptr %l4
@@ -4183,7 +4183,7 @@ checked.2:
   %t21 = extractvalue { i64, i1 } %t19, 1
   br i1 %t21, label %check.3, label %checked.4
 check.3:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 433)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 430)
   unreachable
 checked.4:
   store i64 %t20, ptr %l5
@@ -4236,7 +4236,7 @@ bb9:
   %t47 = extractvalue { i64, i1 } %t45, 1
   br i1 %t47, label %check.5, label %checked.6
 check.5:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 439)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 436)
   unreachable
 checked.6:
   store i64 %t46, ptr %l11
@@ -4387,7 +4387,7 @@ bb7:
   %t29 = extractvalue { i64, i1 } %t27, 1
   br i1 %t29, label %check.1, label %checked.2
 check.1:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 494)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 491)
   unreachable
 checked.2:
   store i64 %t28, ptr %l9
@@ -4408,7 +4408,7 @@ checked.2:
   %t42 = extractvalue { i64, i1 } %t40, 1
   br i1 %t42, label %check.3, label %checked.4
 check.3:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 495)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 492)
   unreachable
 checked.4:
   store i64 %t41, ptr %l11
@@ -4430,7 +4430,7 @@ checked.4:
   %t56 = extractvalue { i64, i1 } %t54, 1
   br i1 %t56, label %check.5, label %checked.6
 check.5:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 496)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 493)
   unreachable
 checked.6:
   store i64 %t55, ptr %l13
@@ -4545,7 +4545,7 @@ bb0:
   %t5 = extractvalue { i64, i1 } %t3, 1
   br i1 %t5, label %check.0, label %checked.1
 check.0:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 338)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 335)
   unreachable
 checked.1:
   store i64 %t4, ptr %l4
@@ -4671,7 +4671,7 @@ bb15:
   %t64 = extractvalue { i64, i1 } %t62, 1
   br i1 %t64, label %check.3, label %checked.4
 check.3:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 351)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 348)
   unreachable
 checked.4:
   store i64 %t63, ptr %l22
@@ -4830,7 +4830,7 @@ bb6:
   %t29 = extractvalue { i64, i1 } %t27, 1
   br i1 %t29, label %check.1, label %checked.2
 check.1:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 479)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 476)
   unreachable
 checked.2:
   store i64 %t28, ptr %l9

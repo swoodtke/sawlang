@@ -99,7 +99,7 @@ struct CborLevel {
 /// `EncodeFault.Alloc` rather than a panic, so a value can be encoded under a
 /// constrained allocator. An item written past what was declared, or after the
 /// top-level item is complete, is `CountMismatch`.
-public struct CborEncoder {
+public struct CborEncoder: NoCopy {
     private out: Data
     private levels: Vector<CborLevel>
     private max_depth: Int
@@ -109,8 +109,6 @@ public struct CborEncoder {
     // miscount instead of a second concatenated item.
     private done: Bool
 }
-
-extension CborEncoder: NoCopy {}
 
 // Map an `AllocError` onto each direction's own fault. Free functions, not
 // methods: the argument is a `&var self` call on a field, and a `&self`
@@ -433,7 +431,7 @@ struct CborScanFrame {
 /// never has to defend itself against malformed bytes. Every failure is a
 /// `DecodeError` naming the byte offset it was found at; no input, however
 /// hostile, panics or reaches the call stack.
-public struct CborDecoder {
+public struct CborDecoder: NoCopy {
     private input: Data
     private pos: Int
     private max_depth: Int
@@ -441,8 +439,6 @@ public struct CborDecoder {
     private max_items: Int
     private bytes_left: Int
 }
-
-extension CborDecoder: NoCopy {}
 
 extension CborDecoder {
     /// Validates `bytes` against the profile and the limits, then returns a

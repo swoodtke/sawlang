@@ -41,7 +41,9 @@ extern "C" {
 // Must match `struct saw_offload_job` in shim.c (48 bytes; the static_assert
 // below checks the size). Declaration-order natural layout: fn@0, args@8,
 // result@16, done@24, pipe_r@32, pipe_w@36, thread@40.
-struct Job {
+struct Job: NoCopy {
+    // NoCopy, as its `Atomic` field is. A job is never held by value: `start`
+    // mallocs one and every seam below reaches it through an `UnsafePointer<Job>`.
     fn: Int
     args: Int
     result: Int
@@ -50,10 +52,6 @@ struct Job {
     pipe_w: Int32
     thread: Int
 }
-
-// NoCopy, as its `Atomic` field is. A job is never held by value: `start`
-// mallocs one and every seam below reaches it through an `UnsafePointer<Job>`.
-extension Job: NoCopy {}
 
 static NANOS_PER_MILLI: UInt64 = 1000000
 

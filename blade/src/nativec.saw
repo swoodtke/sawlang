@@ -595,14 +595,12 @@ public func compile_c_sources(jobs: &Vector<CJob>, clang: String, identity: Stri
 
 /// What `run_compiles` did: the positions of the jobs that compiled, in order,
 /// how many failed and how many answers were lost, of `queued`.
-public struct CompilesRun {
+public struct CompilesRun: NoCopy {
     compiled: Vector<Int>
     failures: Int
     lost: Int
     queued: Int
 }
-
-extension CompilesRun: NoCopy {}
 
 extension CompilesRun {
     /// The error of a run in which a compile failed. Only a failure leaves jobs

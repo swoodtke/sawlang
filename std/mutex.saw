@@ -83,7 +83,8 @@ static LOCK_PARKED: Atomic<Int>
 ///
 /// Locking is not reentrant. A task or thread that takes a mutex it already
 /// holds, through another name for it, panics rather than waiting for itself.
-public struct Mutex<T> {
+public struct Mutex<T>: NoCopy {
+    // No hand-written `deinit`: the word owns no OS resource and no block.
     private state: UnsafeMutableInterior<Int>,
     // The holder's identity (`lock_identity`), or zero. Only the holder writes
     // its own identity here, and it clears it before releasing, so a context
@@ -98,9 +99,6 @@ extension Mutex<T: Send>: UnsafeSync {}
 
 // Zero is an unlocked word with no owner over a zeroed payload.
 extension Mutex<T: ZeroInit>: ZeroInit {}
-
-// No hand-written `deinit`: the word owns no OS resource and no block.
-extension Mutex<T>: NoCopy {}
 
 // The word a lock's acquire records as its owner. A task's is the address of
 // its context, 8-aligned so bit 0 is clear; a thread's is its runtime

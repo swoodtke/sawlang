@@ -114,10 +114,6 @@ public trait ExplicitCopy: Deinit {
 public trait NoCopy: Deinit {
 }
 
-// Reserved: the seed's lang table still names it; deleted at the next seed bump (SL-1325).
-trait NoMove {
-}
-
 /// A type `==` and `!=` compare.
 public trait Equatable {
     func equals(&self, other: &Self) -> Bool
@@ -356,7 +352,7 @@ public struct RangeFull {
 /// `UnsafeMutableInterior(v)`. A type holding one is cell-carrying: a static
 /// of it is written in place and its receivers are never read-only. A copy
 /// would be a second cell, so it is move-only.
-public unsafe struct UnsafeMutableInterior<T> {
+public unsafe struct UnsafeMutableInterior<T>: NoCopy {
     private value: T
 }
 
@@ -366,8 +362,6 @@ extension UnsafeMutableInterior<T> {
         (&self.value) as UnsafePointer<T>
     }
 }
-
-extension UnsafeMutableInterior<T>: NoCopy {}
 
 /// A value the hardware updates atomically: `static HITS: Atomic<Int> =
 /// Atomic(0)`, then `HITS.fetch_add(1)`.

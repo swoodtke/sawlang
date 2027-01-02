@@ -49,12 +49,10 @@ enum State: Int {
 /// whichever thread asked) and `Sync` (two readers copy the stored value at
 /// once). A bare `static` of one is legal when `T` is valid at zero; a static
 /// never runs its deinit, so `T` should be trivially destructible.
-public struct Once<T> {
+public struct Once<T>: NoCopy {
     private state: Atomic<Int>,
     private value: UnsafeMutableInterior<T>
 }
-
-extension Once<T>: NoCopy {}
 
 extension Once<T: Send + Sync>: UnsafeSync {}
 

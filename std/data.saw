@@ -85,7 +85,10 @@ func data_set_index_out_of_range(index: Int, length: Int) -> Never {
 /// Bytes with value semantics, shared by reference count.
 ///
 /// Copying a `Data` is a refcount increment.
-public struct Data {
+public struct Data: UnsafeSend, UnsafeSync {
+    // A block is written only by its sole owner and its count is atomic, so a
+    // `Data` may cross threads and be shared between them; the pointer field alone
+    // blocks the derivation.
     // `None` is the empty `Data`, which owns no block; `offset` is then 0.
     private block: UnsafePointer<Int8>?
     // Where this window starts in the block's bytes.
@@ -782,15 +785,13 @@ extension DataIterator: Iterator {
 /// It can be stored in a field or returned from the function that built the
 /// `Data`, and a later write to the source separates the block rather than
 /// reaching the iterator.
-public struct OwnedBytes {
+@synthesize
+public struct OwnedBytes: Copy {
+    // A copy retains the same bytes and keeps its own position, the tier its
+    // `Data` field already carries.
     private source: Data
     private index: Int
 }
-
-// A copy retains the same bytes and keeps its own position, the tier its
-// `Data` field already carries.
-@synthesize
-extension OwnedBytes: Copy {}
 
 extension OwnedBytes {
     /// Creates an iterator over `of`'s bytes, in order.
@@ -812,9 +813,3 @@ extension OwnedBytes: Iterator {
         value
     }
 }
-
-// A block is written only by its sole owner and its count is atomic, so a
-// `Data` may cross threads and be shared between them; the pointer field alone
-// blocks the derivation.
-extension Data: UnsafeSend {}
-extension Data: UnsafeSync {}
