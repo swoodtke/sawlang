@@ -33,6 +33,8 @@ holds what a category does not decide:
   `redundant-unsafe` each refuse a build under their own `-W` (or their
   group's), and `sawc fix` rewrites a program that uses all three into one that
   prints what it printed at -O0 and -O2;
+- `pointer-spelling` is on for `sawc lint`, and `sawc fix` leaves a program that builds, prints what it printed
+  and is clean at -O0 and -O2, a nested finding taking a second run;
 - the three `unused` dead-code categories are on for `sawc lint` and refuse a
   build only under their own `-W` (or the group's); only `unreachable-code`
   has a fix-it, and a `while true` program takes two `sawc fix` runs to clean;
@@ -671,6 +673,84 @@ def check_redundant(lane):
     lane.check(printed[0] == (0, "42 1 2\n") and len(set(printed)) == 1,
                "the program prints the same before and after the fix, at -O0 and -O2: %r" % printed)
     lane.lint("the fixed program is clean", ["-Wno-all", "-W", "redundant", copy], 0, findings=0)
+
+
+# Findings that nest: the outer `(*…).x` holds the inner `(*p).leaf`, so one `sawc fix` takes the
+# inner and a second takes the outer.
+POINTER_NESTED = """struct Leaf {
+    value: Int
+}
+
+struct Node {
+    leaf: UnsafePointer<Leaf>
+}
+
+func chain(p: UnsafePointer<Node>) unsafe -> Int {
+    (*(*p).leaf).value
+}
+
+func main() unsafe {
+    var leaf = Leaf(value: 7)
+    var node = Node(leaf: (&var leaf) as UnsafePointer<Leaf>)
+    print(chain((&var node) as UnsafePointer<Node>))
+}
+"""
+
+
+# A comment inside what the fix would replace: reported, and left to the author.
+POINTER_COMMENTED = """struct Leaf {
+    value: Int
+}
+
+func read(p: UnsafePointer<Leaf>, q: UnsafePointer<Int>) unsafe -> Int {
+    let a = (*  // why it is read here
+        p).value
+    let b = p[
+        0  // the header comes first
+    ].value
+    let c = q[
+        0  // the first of them
+    ]
+    a + b + c
+}
+
+func main() { }
+"""
+
+
+def check_pointer_spelling(lane):
+    """`pointer-spelling` is on in a plain `sawc lint`, and `sawc fix` gives a
+    program that builds at -O0 and -O2, prints what it printed and is clean."""
+    fixture = os.path.join("compiler", "tests", "typecheck", "warn", "pointer_spelling.saw")
+    original = write("pointer/original/main.saw", read(fixture).decode())
+    copy = write("pointer/fixed/main.saw", read(fixture).decode())
+    code, out, err = sawc(["lint", original])
+    lane.check(code == 1 and any(l.split("\t")[1] == "pointer-spelling" for l in lines(out, "WARNING")),
+               "a plain `sawc lint` reports pointer-spelling: %d, %s" % (code, out[:200]))
+    code, out, err = sawc(["fix", "-Wno-all", "-W", "pointer-spelling", copy])
+    lane.check(code == 0 and "KEPT\t0" in out, "fix rewrites the fixture: %d, %s" % (code, (out + err)[-200:]))
+    lane.lint("the fixed fixture is clean", ["-Wno-all", "-W", "pointer-spelling", copy], 0, findings=0)
+    printed = []
+    exe = os.path.join(WORK, "pointer", "exe")
+    for path in (original, copy):
+        for opt in ("-O0", "-O2"):
+            code, out, err = sawc(["build", opt, path, "-o", exe])
+            lane.check(code == 0, "%s builds at %s: %s" % (path, opt, (out + err)[:300]))
+            printed.append(run_output(exe))
+    lane.check(printed[0][0] == 0 and len(set(printed)) == 1,
+               "the fixture prints the same before and after the fix, at -O0 and -O2: %r" % printed)
+    nested = write("pointer/nested/main.saw", POINTER_NESTED)
+    for run_number in (1, 2):
+        code, out, err = sawc(["fix", "-Wno-all", "-W", "pointer-spelling", nested])
+        lane.check(code == 0 and "FIXED\t1" in out, "nested fix run %d rewrites one: %d, %s" % (run_number, code, out[:200]))
+    lane.check("(*" not in read(nested).decode().split("func chain")[1].split("}")[0] and
+               "p.leaf.value" in read(nested).decode(), "two runs leave `p.leaf.value`: %s" % read(nested).decode()[:300])
+    lane.lint("the nested program is clean", ["-Wno-all", "-W", "pointer-spelling", nested], 0, findings=0)
+    commented = write("pointer/commented/main.saw", POINTER_COMMENTED)
+    lane.lint("a span that holds a comment is reported", ["-Wno-all", "-W", "pointer-spelling", commented], 1, findings=3)
+    code, out, err = sawc(["fix", "-Wno-all", "-W", "pointer-spelling", commented])
+    lane.check("FIXED\t0" in out and read(commented).decode() == POINTER_COMMENTED,
+               "fix deletes no comment: %d, %s\n%s" % (code, out[:200], read(commented).decode()[:400]))
 
 
 # A safe function calling an unsafe extern: a compile error, which `unsafe`
@@ -1369,6 +1449,7 @@ def run():
         check_pointer_from_shared(lane)
         check_extern_in_safe(lane)
         check_redundant(lane)
+        check_pointer_spelling(lane)
         check_fix_scope(lane)
         check_allow(lane)
         check_imports(lane)

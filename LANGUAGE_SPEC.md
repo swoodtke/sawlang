@@ -18629,6 +18629,7 @@ wherever a category's is.
 | `unrun-test` | suspicious | a file with `@test` cases, which `sawc build` leaves out and no runner runs yet (SL-708); one finding for the file, at its first case | no | on |
 | `while-true` | style | a `while true` loop, which the conditionless `while` spells (see [Diverging loops](#diverging-loops)). The fix-it applies only where the loop's type does not change: its body holds a plain `break`, or holds none and the loop is not the last expression of a closure or spawn brace. A valued `break` reports with no fix-it. A statement after a loop with no `break` becomes unreachable only once the loop is rewritten, so `sawc fix` clears it, through `unreachable-code`'s fix-it, on a second run | yes | on |
 | `literal-grouping` | style | an integer literal of five or more digits whose `_` groups are not by thousands (decimal) or fours (hex), counted from the right; binary and octal literals and a type suffix are left alone | yes | on |
+| `pointer-spelling` | style | a raw pointer to one value spelled `(*p).x` or `(*p).m()`, where `p.x` and `p.m()` say the same, or `p[0].x`, `p[0].m()` and `p[0]` of a local or parameter `p` that the function uses as a pointer to one value, where `p.x`, `p.m()` and `*p` do (see [Pointer spelling](#pointer-spelling)) | yes | on |
 | `naming-case` | style | a type, associated type or enum case that is not UpperCamelCase (one trailing `_` that escapes a keyword, as in `True_`, is ignored), a static that is not SCREAMING_SNAKE_CASE, or a function, method, requirement, field, parameter, `let`/`var` binding or generic parameter that is not snake_case (a const generic parameter is SCREAMING_SNAKE_CASE); leading `_` is ignored. Exempt: `@export` and `extern` declarations and members of a conformance extension, whose names something else fixes. Pattern bindings, `for` variables and closure parameters are not checked | no | on |
 | `missing-docs` | docs | a `public` declaration, a case of a public enum, a member of a public trait, a method or `init` whose tier is `public`, or a field of a public struct that is not `private`, with no `///` doc comment. Exempt: conformance members, `main`, and every declaration of a module that declares `main` | no | off |
 | `unused-private` | unused | a module-private declaration (function, static, struct, enum, trait, type alias, extension member or field) that nothing in its module names; `main`, `@export`/`@section`/`@weak` declarations, test declarations, members that meet a trait requirement and fields a `@synthesize`d body reads are exempt. A field that only assembly, hardware or a layout reads takes `@lint(allow=unused-private)` on the field (see [`@lint`](#lint)) | no | on |
@@ -18664,6 +18665,50 @@ puts `m` in the program. An extension the file's calls took from `m` counts as
 an effect. `prelude-import` takes a
 prelude name out of a selective import, and the line when nothing else is left
 in it and it supplies no extension the file uses.
+
+#### Pointer spelling
+
+A pointer to one value is written `*p`, and a field or method of what it points
+to goes through the pointer, `p.x` and `p.m()`; `p[i]` is for a pointer to
+several (see [A dot on a raw pointer](#a-dot-on-a-raw-pointer)). The fix-it
+replaces one span with the shorter spelling of the same place.
+
+```saw
+struct Cell {
+    n: Int
+}
+
+func read(p: UnsafePointer<Cell>, one: UnsafePointer<Int>) unsafe -> Int {
+    // `(*p).n` and `p[0].n` are reported as `p.n`, and `one[0]` as `*one`.
+    (*p).n + p[0].n + one[0]
+}
+```
+
+`(*p).x`, `(*p).m()` and `(*p).0` are always reported, where `p` is an
+expression that a dot can follow (a name, a member, a call or a subscript,
+or any expression in parentheses, which the fix-it keeps) of type
+`UnsafePointer<T>` or `UnsafeConstPointer<T>`. `p[0].x`, `p[0].m()` and `p[0]`
+are reported only for a local or parameter `p` that its function uses as a
+pointer to one value and in no other way. The uses that keep it one value:
+`p[0]` with the literal `0`, `*p`, a dot on `p`, and `p` as an argument of a
+call that takes no integer argument. Any other use of `p` shows several
+values or cannot be followed, and keeps `p[0]` everywhere in the function:
+another index, a range or view, `p + n` and `p - n`, a cast, a comparison, a
+copy into another name, a store, a `return`, `&p` and `&var p`, a closure that
+does any of these. A local initialized or assigned from `p + n` is one of
+several too.
+
+Only these positions of a bare `p[0]` are reported: a `let` or `var`
+initializer, either side of a plain `=`, a call argument, a `return` value, an
+operand of an operator or a cast, and a statement. Under a hop (`p[0][i]`,
+`p[0]!`, `p[0]?.x`, `p[0](…)`), `&`, `&var`, `move`, a string interpolation or
+a compound assignment, `p[0]` stays. Where the fix-it would put `*` after a `/`
+or `&`, it writes a space between them. A finding with a comment inside what
+the fix-it would replace has no fix-it, which would delete the comment. A pointer to a pointer, a pointer to a
+reference, a pointer reached through a reference, and a base that is no local
+name (`h.at[0].x`) are not reported; `(*h.at).x` is, as `h.at.x`. Where
+findings nest, as in `(*(*p).next).x`, `sawc fix` takes the inner one and a
+second run takes the outer.
 
 #### Lost writes
 

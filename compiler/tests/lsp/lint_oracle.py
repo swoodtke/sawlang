@@ -25,7 +25,7 @@ from client import Client, path_of, uri_of
 CASES = ("argument", "unused_lint", "redundant_visibility", "prelude_import", "unused_import", "shadowed_qualifier",
          "while_true", "literal_grouping", "naming_case", "unused_private", "unused_binding", "unreachable_code",
          "unwritten_var", "redundant_copy", "redundant_unsafe", "unmarked_var", "unheld_lend", "missing_docs",
-         "literal_interpolation", "unrun_test")
+         "literal_interpolation", "unrun_test", "pointer_spelling")
 # The categories a finding of which no program has.
 UNREPORTED = ("pointer-from-shared", "extern-in-safe")
 TABLE = {"warn": ["missing-docs"], "allow": ["unused-private"]}

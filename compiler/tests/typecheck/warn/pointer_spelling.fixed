@@ -1,0 +1,146 @@
+// warns: 40
+// lint: pointer-spelling
+// a raw pointer to one value is `*p`, and a field or method of it goes
+// through the pointer: `(*p).x` is `p.x` wherever the operand can take a dot,
+// and `p[0].x` and `p[0]` are spelled so where the local or parameter is a
+// pointer to one value in the function (SL-1533)
+// message: a dot on a raw pointer reaches what it points to, so `(*p).x` is written `p.x`
+// message: so `p[0].x` is written `p.x`
+// message: so `(*h.at).y` is written `h.at.y`
+// message: so `(*(p + 0)).x` is written `(p + 0).x`
+// message: so `(*self.at).x` is written `self.at.x`
+// message: so `(*pair).0` is written `pair.0`
+// message: so `( *w ).x` is written `w.x`
+// message: so `p[0].bump` is written `p.bump`
+// message: `p` points to one value here, so `p[0]` is written `*p`
+// message: `cell` points to one value here, so `cell[0]` is written `*cell`
+
+struct Pt {
+    x: Int
+    y: Int
+}
+
+extension Pt {
+    func sum(&self) -> Int { self.x + self.y }
+    func bump(&var self) { self.x = self.x + 1 }
+}
+
+@synthesize
+extension Pt: Copy {}
+
+struct Own {
+    items: Vector<Int>
+    n: Int
+}
+
+extension Own: NoCopy {}
+
+struct Holder {
+    at: UnsafePointer<Pt>
+}
+
+extension Holder {
+    func read(&self) unsafe -> Int { self.at.x }
+}
+
+func see(a: Int) -> Int { a }
+
+func dereferenced(p: UnsafePointer<Pt>, h: &Holder) unsafe -> Int {
+    let a = p.x
+    p.x = a + 1
+    p.x += 1
+    let b = p.sum()
+    p.bump()
+    let c = h.at.y
+    let d = (p + 0).x
+    a + b + c + d
+}
+
+func spaced(w: UnsafePointer<Pt>) unsafe -> Int {
+    w.x
+}
+
+func tupled(pair: UnsafePointer<(Int, Int)>) unsafe -> Int {
+    pair.0
+}
+
+func indexed(p: UnsafePointer<Pt>, c: UnsafeConstPointer<Pt>) unsafe -> Int {
+    let a = p.x
+    p.x = a + 1
+    p.x += 1
+    p.bump()
+    let b = p.sum() + c.y
+    b + c.sum()
+}
+
+func whole(p: UnsafePointer<Pt>, cell: UnsafePointer<Int>) unsafe -> Int {
+    let a = *p
+    *p = Pt(x: a.y, y: a.x)
+    let b = see(*cell)
+    *cell = b + 1
+    let f = *cell * 2
+    let g = -*cell
+    let k = *cell == 3
+    print(k)
+    f + g + (*cell as Int)
+}
+
+func tail(cell: UnsafePointer<Int>) unsafe -> Int {
+    let n = 3
+    *cell = n
+    *cell
+}
+
+func stored(cell: UnsafePointer<Int>) unsafe {
+    let n = 2
+    *cell = n
+    see(1)
+    *cell = n + 1
+}
+
+func copied<T: Copy>(p: UnsafePointer<T>) unsafe -> T {
+    p.copy()
+}
+
+func owned(o: UnsafePointer<Own>) unsafe -> Int {
+    o.items.len() + o.n
+}
+
+// The fix-it keeps `*` apart from a token it would join: `7&*a` is a wrapping
+// product and `/*` no token. And the operators and the `return` that the rows above leave out.
+func tight(a: UnsafePointer<Int>, b: UnsafePointer<Int>) unsafe -> Int {
+    let quotient = 100/ *a
+    let masked = 7& *a
+    let product = *a* *b
+    let shifted = 1 << *a
+    let flipped = ~*b
+    print("{quotient} {masked} {product} {shifted} {flipped}")
+    return *a
+}
+
+func given(p: UnsafePointer<Pt>) unsafe -> UnsafePointer<Pt> { p }
+
+func through_call(p: UnsafePointer<Pt>) unsafe -> Int { given(p).y }
+
+func main() unsafe {
+    var pt = Pt(x: 1, y: 2)
+    let p = (&var pt) as UnsafePointer<Pt>
+    let h = Holder(at: p)
+    print(dereferenced(p, &h))
+    print(spaced(p))
+    var pair = (5, 6)
+    print(tupled((&var pair) as UnsafePointer<(Int, Int)>))
+    let fixed = Pt(x: 3, y: 4)
+    print(indexed(p, (&fixed) as UnsafeConstPointer<Pt>))
+    var n = 1
+    print(whole(p, (&var n) as UnsafePointer<Int>))
+    print(tail((&var n) as UnsafePointer<Int>))
+    stored((&var n) as UnsafePointer<Int>)
+    print(copied(p).x + h.read())
+    var inner = 9
+    var hold = (&var inner) as UnsafePointer<Int>
+    print(copied<UnsafePointer<Int>>((&var hold) as UnsafePointer<UnsafePointer<Int>>)[0])
+    var own = Own(items: Vector<Int>(), n: 4)
+    print(owned((&var own) as UnsafePointer<Own>))
+    print(tight((&var n) as UnsafePointer<Int>, (&var inner) as UnsafePointer<Int>) + through_call(p))
+}

@@ -1,0 +1,384 @@
+// The `pointer-spelling` lint category: a raw pointer to one value is written
+// `*p`, and a field or method of what it points to goes through the pointer,
+// `p.x` and `p.m()`; `p[i]` is for a pointer to several. Every fix-it
+// replaces one span with the operand's text, or with `*` and the operand's
+// text, and the spellings name one place. A finding whose span holds a comment
+// has no fix-it, since the comment would go with it (SL-1533).
+
+import sawparse.grammar.{Alt}
+// For the extension writing `first_node_child` and `last_node_child`.
+import sawresolve.collect.{res_is_top_level}
+import sawresolve.layer.{FrontLayer, FrontLayerKind}
+import sawresolve.model.{ResBindKind}
+// For the extensions writing `node_module` and `pointee_of`.
+import sawtypecheck.bodies.{TcCandKind}
+import sawtypecheck.checks.{tc_check_unsafe}
+import sawtypecheck.lint.{Lint}
+import sawtypecheck.nodetable.{TcNodeTable, tc_node_table}
+import sawtypecheck.program.{TcProgram}
+// For the extension writing `is_integer`.
+import sawtypecheck.typeops.{TcClient}
+
+// Records a finding for each `(*p).x`, `p[0].x` and `p[0]` of `layer` that a
+// shorter spelling of the same place replaces.
+public func tc_check_pointer_spelling(p: &var TcProgram, layer: &FrontLayer) {
+    if layer.kind == FrontLayerKind.Std {
+        return
+    }
+    p.check_pointer_spelling(&layer)
+}
+
+func pointer_is_blank(c: Int) -> Bool { c == 32 || c == 9 || c == 10 || c == 13 }
+
+// Whether a comment stands in `from`..`to` of `text` outside the operand,
+// `first`..`last`: a fix-it would delete it, so the finding has none.
+func drops_comment(text: &String, from: Int, to: Int, first: Int, last: Int) -> Bool {
+    text.substring(from, first).contains("//") || text.substring(last, to).contains("//")
+}
+
+extension TcProgram {
+    // THE `pointer-spelling` rule. `(*p).x` and `(*p).m()` are always
+    // reported, for any operand that a dot can follow. `p[0].x`, `p[0].m()`
+    // and `p[0]` are reported only for a local or parameter `p` that the
+    // function uses as a pointer to one value and in no other way: it is
+    // indexed by the literal `0` alone, reached through by `*p` or a dot, or
+    // handed to a call that is given no integer beside it. Any other use
+    // shows several values, or cannot be followed, and keeps `p[0]` wherever
+    // `p` is named: an index that is not `0`, arithmetic, a comparison, a
+    // cast, a range or view, a copy into another name, a store, a return, a
+    // capture that does any of these, or an address taken of `p`. A pointer
+    // to a pointer, a pointer to a reference, and a base that is no name
+    // (`h.at[0].x`) are left as written.
+    func check_pointer_spelling(&var self, layer: &FrontLayer) {
+        let skipped = self.layer_outside_marks(layer.node_first)
+        let parents = self.layer_parents(&layer)
+        var several = tc_node_table(layer.node_first, self.res.nodes.len(), false)
+        var m = layer.module_first
+        while m < self.res.modules.len() {
+            let info = self.res.modules[m]
+            m = m + 1
+            var k = 0
+            while info.available && k < info.node_count {
+                let id = info.node_base + k
+                k = k + 1
+                if skipped[id] {
+                    continue
+                }
+                if self.has_alt(id, Alt.Expr_Name) {
+                    self.note_pointer_use(&layer, &parents, id, &var several)
+                } else if self.has_alt(id, Alt.Stmt_Let_Immutable) || self.has_alt(id, Alt.Stmt_Let_Mutable) {
+                    self.note_stepped_value(&layer, id, &var several)
+                }
+            }
+        }
+        m = layer.module_first
+        while m < self.res.modules.len() {
+            let info = self.res.modules[m]
+            let at = m
+            m = m + 1
+            var k = 0
+            while info.available && k < info.node_count {
+                let id = info.node_base + k
+                k = k + 1
+                if skipped[id] {
+                    continue
+                }
+                if self.has_alt(id, Alt.Expr_Member) || self.has_alt(id, Alt.Expr_TupleIndex) {
+                    self.judge_dotted(at, &layer, id, &several)
+                } else if self.has_alt(id, Alt.Expr_Subscript_Single) {
+                    self.judge_whole(at, &layer, &parents, id, &several)
+                }
+            }
+        }
+    }
+
+    // The type of expression `e`, or -1.
+    func pointer_type_at(&self, e: Int) -> Int {
+        if e < 0 || e >= self.expr_types.len() {
+            return -1
+        }
+        self.expr_types[e]
+    }
+
+    // The type one raw pointer `t` points to, or -1 when `t` is no raw
+    // pointer, or points to another pointer, a reference or an error: there a
+    // dot, or a `*`, does not read as it does on the pointee of `p[0]`.
+    func single_pointee(&self, t: Int) -> Int {
+        let u = self.pointee_of(t)
+        if u < 0 || self.has_error(u) || self.is_reference(u) || self.pointee_of(u) >= 0 {
+            return -1
+        }
+        u
+    }
+
+    // Whether integer literal `id` is `0`, written with no `_` and no suffix.
+    func is_zero_literal(&self, m: Int, id: Int) -> Bool {
+        if id < 0 || not (self.has_alt(id, Alt.Expr_Int) || self.has_alt(id, Alt.Expr_Literal_Int)) {
+            return false
+        }
+        self.res.text_of(m, id).equals("0")
+    }
+
+    // The `k`th child of `id` that is a node, or -1.
+    func nth_node_child(&self, id: Int, k: Int) -> Int {
+        var seen = 0
+        let n = self.res.child_count(id)
+        var j = 0
+        while j < n {
+            let c = self.res.child(id, j)
+            j = j + 1
+            if self.res.is_leaf(c) {
+                continue
+            }
+            if seen == k {
+                return c
+            }
+            seen = seen + 1
+        }
+        -1
+    }
+
+    // Marks the local that name `n` reads when its use shows several values.
+    func note_pointer_use(&var self, layer: &FrontLayer, parents: &TcNodeTable<Int>, n: Int,
+                          several: &var TcNodeTable<Bool>) {
+        if self.pointee_of(self.pointer_type_at(n)) < 0 {
+            return
+        }
+        let leaf = self.res.first_leaf(n)
+        if leaf < 0 {
+            return
+        }
+        let b = self.binding_at(leaf)
+        if b.kind != ResBindKind.Local || b.node < layer.node_first {
+            return
+        }
+        if self.shows_several(n, &parents) {
+            several[b.node] = true
+        }
+    }
+
+    // Marks the local that a `let` gives a stepped pointer, `p + n`: what it
+    // holds points into several values. (A name that `=` writes is marked by
+    // that use of it.)
+    func note_stepped_value(&var self, layer: &FrontLayer, id: Int, several: &var TcNodeTable<Bool>) {
+        let target = self.res.first_node_child(id)
+        let value = self.res.last_node_child(id)
+        if target < 0 || value == target || not self.has_alt(value, Alt.Expr_Additive) ||
+           self.pointee_of(self.pointer_type_at(value)) < 0 {
+            return
+        }
+        let leaf = self.res.first_leaf(target)
+        if leaf < 0 {
+            return
+        }
+        if leaf >= layer.node_first {
+            several[leaf] = true
+        }
+    }
+
+    // Whether the use of a pointer at expression `n` says it may point to
+    // several values, or goes somewhere this rule does not follow. The uses
+    // that do not: the base of `[0]`, the operand of `*`, the base of a dot,
+    // and an argument of a call that has no integer argument.
+    func shows_several(&self, n: Int, parents: &TcNodeTable<Int>) -> Bool {
+        let at = n
+        let up = parents[at]
+        if up < 0 {
+            return true
+        }
+        if self.has_alt(up, Alt.Expr_Subscript_Single) {
+            if self.res.first_node_child(up) != at {
+                return true
+            }
+            return not self.is_zero_literal(self.node_module(up), self.nth_node_child(up, 1))
+        }
+        if self.has_alt(up, Alt.Expr_Deref) {
+            return false
+        }
+        if self.has_alt(up, Alt.Expr_Member) || self.has_alt(up, Alt.Expr_TupleIndex) {
+            return self.res.first_node_child(up) != at
+        }
+        if self.has_alt(up, Alt.Expr_Argument_Positional) || self.has_alt(up, Alt.Expr_Argument_Labelled) {
+            return self.call_has_count(up, &parents)
+        }
+        true
+    }
+
+    // Whether the call that argument `arg` belongs to takes an integer
+    // argument, which may count the values a pointer argument points to, or
+    // is no plain call.
+    func call_has_count(&self, arg: Int, parents: &TcNodeTable<Int>) -> Bool {
+        var call = parents[arg]
+        while call >= 0 && self.has_alt(call, Alt.Expr_Args) {
+            call = parents[call]
+        }
+        if call < 0 || not (self.has_alt(call, Alt.Expr_Call_Paren) || self.has_alt(call, Alt.Expr_Call_ParenTrailing)) {
+            return true
+        }
+        let count = self.res.child_count(call)
+        var k = 0
+        while k < count {
+            let c = self.res.child(call, k)
+            k = k + 1
+            if self.res.is_leaf(c) {
+                continue
+            }
+            if not (self.has_alt(c, Alt.Expr_Argument_Positional) || self.has_alt(c, Alt.Expr_Argument_Labelled)) {
+                continue
+            }
+            let value = self.res.last_node_child(c)
+            if value >= 0 && self.is_integer(self.pointer_type_at(value)) {
+                return true
+            }
+        }
+        false
+    }
+
+    // Whether local pointer `operand`, a name, is one the function uses as a
+    // pointer to one value.
+    func names_single_pointer(&self, layer: &FrontLayer, operand: Int, several: &TcNodeTable<Bool>) -> Bool {
+        if not self.has_alt(operand, Alt.Expr_Name) || self.single_pointee(self.pointer_type_at(operand)) < 0 {
+            return false
+        }
+        let leaf = self.res.first_leaf(operand)
+        if leaf < 0 {
+            return false
+        }
+        let b = self.binding_at(leaf)
+        b.kind == ResBindKind.Local && b.node >= layer.node_first && not several[b.node]
+    }
+
+    // Whether an operand of `*` of this shape can stand before a dot as
+    // written: a name, a member, a call or a subscript. Any other operand
+    // keeps the parentheses `*` took it with.
+    func operand_takes_dot(&self, operand: Int) -> Bool {
+        self.has_alt(operand, Alt.Expr_Name) || self.has_alt(operand, Alt.Expr_Member) ||
+            self.has_alt(operand, Alt.Expr_TupleIndex) || self.has_alt(operand, Alt.Expr_Call_Paren) || self.has_alt(operand, Alt.Expr_Subscript_Single)
+    }
+
+    // The dotted form: member or tuple index `id` whose base is `(*p)` or
+    // `p[0]`.
+    func judge_dotted(&var self, m: Int, layer: &FrontLayer, id: Int, several: &TcNodeTable<Bool>) {
+        let base = self.res.first_node_child(id)
+        if base < 0 {
+            return
+        }
+        var operand = -1
+        var star = false
+        let text = self.res.module_text(m)
+        var from = self.res.nodes[base].start
+        var to = self.res.nodes[base].end
+        if self.has_alt(base, Alt.Expr_Deref) && self.res.nodes[base].alt == Alt.Expr_Deref {
+            operand = self.res.first_node_child(base)
+            if operand < 0 || self.single_pointee(self.pointer_type_at(operand)) < 0 {
+                return
+            }
+            // The parentheses that make `*p` the base of a dot are no node.
+            var open = from - 1
+            while open >= 0 && pointer_is_blank(text.byte_at(open) as Int) {
+                open = open - 1
+            }
+            var close = to
+            while close < text.len() && pointer_is_blank(text.byte_at(close) as Int) {
+                close = close + 1
+            }
+            if open < 0 || close >= text.len() || text.byte_at(open) != 40 || text.byte_at(close) != 41 {
+                return
+            }
+            from = open
+            to = close + 1
+            star = true
+        } else if self.has_alt(base, Alt.Expr_Subscript_Single) {
+            operand = self.res.first_node_child(base)
+            if operand < 0 || not self.is_zero_literal(m, self.nth_node_child(base, 1)) ||
+               not self.names_single_pointer(&layer, operand, &several) {
+                return
+            }
+        } else {
+            return
+        }
+        let o = self.res.nodes[operand]
+        let whole = self.res.nodes[id]
+        let was = text.substring(from, whole.end)
+        var suggested = text.substring(o.start, o.end)
+        if star && not self.operand_takes_dot(operand) {
+            suggested = "({suggested})"
+        }
+        var msg = StringBuilder()
+        try! msg.append("a dot on a raw pointer reaches what it points to, so `")
+        try! msg.append(was)
+        try! msg.append("` is written `")
+        try! msg.append(suggested)
+        try! msg.append(text.substring(to, whole.end))
+        try! msg.append("`")
+        let form = if star { "deref" } else { "index" }
+        if drops_comment(&text, from, to, o.start, o.end) {
+            self.lint_record(m, base, Lint.PointerSpelling, form, msg.build(), -1, -1, "", false)
+        } else {
+            self.lint_record(m, base, Lint.PointerSpelling, form, msg.build(), from, to, suggested, false)
+        }
+    }
+
+    // The bare form: `p[0]`, a plain read or a plain store, in a position
+    // where `*p` reads the same and lexes apart from what is beside it.
+    func judge_whole(&var self, m: Int, layer: &FrontLayer, parents: &TcNodeTable<Int>, id: Int,
+                     several: &TcNodeTable<Bool>) {
+        let operand = self.res.first_node_child(id)
+        if operand < 0 || not self.is_zero_literal(m, self.nth_node_child(id, 1)) ||
+           not self.names_single_pointer(&layer, operand, &several) {
+            return
+        }
+        let up = parents[id]
+        if up < 0 || not self.whole_position(up) {
+            return
+        }
+        let text = self.res.module_text(m)
+        let n = self.res.nodes[id]
+        let o = self.res.nodes[operand]
+        // A `/` before `*` opens a comment, and `&` with it is a wrapping
+        // product: a space keeps the tokens apart.
+        var joined = ""
+        if n.start > 0 {
+            let before = text.byte_at(n.start - 1)
+            if before == 47 || before == 38 || before == 42 {
+                joined = " "
+            }
+        }
+        let name = text.substring(o.start, o.end)
+        var msg = StringBuilder()
+        try! msg.append("`")
+        try! msg.append(name)
+        try! msg.append("` points to one value here, so `")
+        try! msg.append(text.substring(n.start, n.end))
+        try! msg.append("` is written `*")
+        try! msg.append(name)
+        try! msg.append("`")
+        var fix = StringBuilder()
+        try! fix.append(joined)
+        try! fix.append("*")
+        try! fix.append(name)
+        if drops_comment(&text, n.start, n.end, o.start, o.end) {
+            self.lint_record(m, id, Lint.PointerSpelling, "whole", msg.build(), -1, -1, "", false)
+        } else {
+            self.lint_record(m, id, Lint.PointerSpelling, "whole", msg.build(), n.start, n.end, fix.build(), false)
+        }
+    }
+
+    // Whether a `p[0]` under node `up` may be written `*p`: its value is read
+    // whole, or a plain `=` stores to it, as a `let`'s initializer, a call
+    // argument, an operand of an operator or a cast, a `return`'s value or a
+    // statement. A hop (`p[0][i]`, `p[0]!`), a `&`, `&var`, `move` or
+    // interpolation, a compound assignment and any other parent keep `p[0]`.
+    func whole_position(&self, up: Int) -> Bool {
+        self.has_alt(up, Alt.Stmt_Let_Immutable) || self.has_alt(up, Alt.Stmt_Let_Mutable) ||
+            self.has_alt(up, Alt.Stmt_Assign) || self.has_alt(up, Alt.Expr_Argument_Positional) ||
+            self.has_alt(up, Alt.Expr_Argument_Labelled) || self.has_alt(up, Alt.Stmt_Return) ||
+            self.has_alt(up, Alt.Stmt_Statement_Expr) || self.has_alt(up, Alt.Stmt_Expr) ||
+            self.has_alt(up, Alt.Expr_Or) || self.has_alt(up, Alt.Expr_And) || self.has_alt(up, Alt.Expr_Bitor) ||
+            self.has_alt(up, Alt.Expr_Bitxor) || self.has_alt(up, Alt.Expr_Bitand) ||
+            self.has_alt(up, Alt.Expr_Compare_Pair) || self.has_alt(up, Alt.Expr_Shift) ||
+            self.has_alt(up, Alt.Expr_Additive) || self.has_alt(up, Alt.Expr_Multiplicative) ||
+            self.has_alt(up, Alt.Expr_Unary_Negate) || self.has_alt(up, Alt.Expr_Unary_Not) ||
+            self.has_alt(up, Alt.Expr_Unary_Complement) || self.has_alt(up, Alt.Expr_Cast)
+    }
+}

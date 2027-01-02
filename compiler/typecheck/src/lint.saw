@@ -28,7 +28,8 @@ public enum Lint: UInt8 {
     case UnmarkedVar = 18,
     case UnheldLend = 19,
     case LiteralInterpolation = 20,
-    case UnrunTest = 21
+    case UnrunTest = 21,
+    case PointerSpelling = 22
 }
 
 @synthesize
@@ -48,7 +49,7 @@ public enum LintGroup: UInt8 {
 }
 
 // How many categories and groups the registry holds.
-public static LINT_COUNT: Int = 22
+public static LINT_COUNT: Int = 23
 public static LINT_GROUP_COUNT: Int = 6
 
 extension Lint {
@@ -76,7 +77,8 @@ extension Lint {
             case UnmarkedVar -> "unmarked-var",
             case UnheldLend -> "unheld-lend",
             case LiteralInterpolation -> "literal-interpolation",
-            case UnrunTest -> "unrun-test"
+            case UnrunTest -> "unrun-test",
+            case PointerSpelling -> "pointer-spelling"
         }
     }
 
@@ -103,7 +105,8 @@ extension Lint {
             case UnmarkedVar -> LintGroup.Migration,
             case UnheldLend -> LintGroup.Suspicious,
             case LiteralInterpolation -> LintGroup.Suspicious,
-            case UnrunTest -> LintGroup.Suspicious
+            case UnrunTest -> LintGroup.Suspicious,
+            case PointerSpelling -> LintGroup.Style
         }
     }
 
@@ -131,7 +134,8 @@ extension Lint {
             case UnmarkedVar -> true,
             case UnheldLend -> true,
             case LiteralInterpolation -> true,
-            case UnrunTest -> true
+            case UnrunTest -> true,
+            case PointerSpelling -> true
         }
     }
 
@@ -159,7 +163,8 @@ extension Lint {
             case UnmarkedVar -> true,
             case UnheldLend -> false,
             case LiteralInterpolation -> false,
-            case UnrunTest -> false
+            case UnrunTest -> false,
+            case PointerSpelling -> true
         }
     }
 
@@ -192,7 +197,8 @@ extension Lint {
             case UnmarkedVar -> "a `var` binding that writes the original in place, which `&var` marks",
             case UnheldLend -> "a pattern that binds nothing over a lock or another lend whose close runs code, which closes before the block runs",
             case LiteralInterpolation -> "a string interpolation whose whole expression is a decimal integer, as in the pattern `\"[0-9]\{3\}\"`, which holds `3` and no braces",
-            case UnrunTest -> "a file whose `@test` cases `sawc build` leaves out, which no runner runs yet"
+            case UnrunTest -> "a file whose `@test` cases `sawc build` leaves out, which no runner runs yet",
+            case PointerSpelling -> "a raw pointer to one value spelled `(*p).x` or `p[0]`, where `p.x` and `*p` say the same"
         }
     }
 

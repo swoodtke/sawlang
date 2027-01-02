@@ -1,0 +1,182 @@
+// warns: 0
+// lint: pointer-spelling
+// `pointer-spelling` is quiet where the shorter spelling is not the same
+// source: a pointer that the function indexes, steps or hands on as several
+// values, `p[0]` in a position that another token would join or re-read
+// (`&`, `move`, a hop, an interpolation, a compound assignment), a pointer to
+// a pointer, a pointer behind a reference, a base that is no local name, and
+// a `*p` that already is the short form (SL-1533)
+
+struct Pt {
+    x: Int
+    y: Int
+}
+
+extension Pt {
+    func sum(&self) -> Int { self.x + self.y }
+}
+
+@synthesize
+extension Pt: Copy {}
+
+struct Own {
+    items: Vector<Int>
+}
+
+extension Own: NoCopy {}
+
+struct Holder {
+    at: UnsafePointer<Pt>
+}
+
+unsafe static var SHARED: UnsafePointer<Pt>? = None
+
+func see(a: &Int) -> Int { a }
+
+func poke(a: &var Int) { a = 7 }
+
+func bytes(p: UnsafePointer<Int>, count: Int) unsafe -> Int {
+    p[0] + p[count]
+}
+
+func take(p: UnsafePointer<Int>) unsafe -> Int { *p }
+
+// Indexed by anything but `0`: several values.
+func second(p: UnsafePointer<Pt>) unsafe -> Int {
+    p[0].x + p[1].x
+}
+
+func nth(p: UnsafePointer<Int>, i: Int) unsafe -> Int {
+    p[0] + p[i]
+}
+
+// Stepped, differenced, cast, or handed on with a count.
+func stepped(p: UnsafePointer<Int>) unsafe -> Int {
+    let q = p + 1
+    q[0] + p[0]
+}
+
+func apart(p: UnsafePointer<Int>, q: UnsafePointer<Int>) unsafe -> Int {
+    ((q as Int) - (p as Int)) + p[0]
+}
+
+func addressed(p: UnsafePointer<Int>) unsafe -> Int {
+    (p as Int) + p[0]
+}
+
+func counted(p: UnsafePointer<Int>) unsafe -> Int {
+    bytes(p, 4) + p[0]
+}
+
+func equal(p: UnsafePointer<Int>, q: UnsafePointer<Int>) unsafe -> Bool {
+    p == q && p[0] == q[0]
+}
+
+// A name that is given a stepped pointer later.
+func walked(p: UnsafePointer<Int>) unsafe -> Int {
+    var q = p
+    q = p + 1
+    q[0]
+}
+
+// Copied to another name, returned, stored, or lent.
+func copied(p: UnsafePointer<Int>) unsafe -> Int {
+    let q = p
+    p[0] + q[1]
+}
+
+func returned(p: UnsafePointer<Pt>) unsafe -> UnsafePointer<Pt> {
+    let a = p[0].x
+    print(a)
+    p
+}
+
+func stored(p: UnsafePointer<Pt>, h: &var Holder) unsafe -> Int {
+    h.at = p
+    p[0].x
+}
+
+func lent(p: UnsafePointer<Int>) unsafe -> Int {
+    var q = p
+    poke(&var q[3])
+    p[0]
+}
+
+func captured(p: UnsafePointer<Int>) unsafe -> Int {
+    let far = { p[2] }
+    p[0] + far()
+}
+
+func ranged(p: UnsafePointer<Int>) unsafe -> Int {
+    p[0..2].len() + p[0]
+}
+
+// `p[0]` under a token that joins or re-reads it: a `&` (which `*` would
+// make the wrapping product `&*`), `&var`, `move`, a hop, an interpolation and
+// a compound assignment.
+func shared(p: UnsafePointer<Int>) unsafe -> Int {
+    see(&p[0])
+}
+
+func exclusive(p: UnsafePointer<Int>) unsafe {
+    poke(&var p[0])
+}
+
+func moved(o: UnsafePointer<Own>) unsafe -> Own {
+    move o[0]
+}
+
+func moved_deref(o: UnsafePointer<Own>) unsafe -> Own {
+    move *o
+}
+
+func indexed_after(v: UnsafePointer<Vector<Int>>) unsafe -> Int {
+    v[0][0]
+}
+
+func called_after(f: UnsafePointer<() -> Int>) unsafe -> Int {
+    f[0]()
+}
+
+func forced(m: UnsafePointer<Int?>) unsafe -> Int {
+    m[0]!
+}
+
+func chained(m: UnsafePointer<Pt?>) unsafe -> Int? {
+    m[0]?.x
+}
+
+func interpolated(p: UnsafePointer<Int>) unsafe -> String {
+    "{p[0]}"
+}
+
+func compound(p: UnsafePointer<Int>) unsafe {
+    p[0] += 1
+}
+
+// A pointer to a pointer, a reference to a pointer, a base that is no name.
+func twice(pp: UnsafePointer<UnsafePointer<Pt>>) unsafe -> Int {
+    pp[0].x + (*pp).y
+}
+
+func behind(r: &UnsafePointer<Pt>, h: &Holder) unsafe -> Int {
+    r[0].x + h.at[0].y
+}
+
+func named_static() unsafe -> Int {
+    SHARED![0].x
+}
+
+// Already the short spelling.
+func short(p: UnsafePointer<Pt>, cell: UnsafePointer<Int>, h: &Holder) unsafe -> Int {
+    *cell = 3
+    p.x + *cell + p.sum() + h.at.y
+}
+
+func main() unsafe {
+    var pt = Pt(x: 1, y: 2)
+    var n = 1
+    let h = Holder(at: (&var pt) as UnsafePointer<Pt>)
+    print(short((&var pt) as UnsafePointer<Pt>, (&var n) as UnsafePointer<Int>, &h))
+    print(behind(&h.at, &h))
+}

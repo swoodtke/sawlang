@@ -62,7 +62,8 @@ func address() unsafe -> UnsafePointer<Int> {
 
 - A pointer to one value is `*p`, and a field or method of it is `p.x` and
   `p.sum()`; `p[i]` is for a pointer to several. `*p`, `p.x` and `p[0]` name the
-  same place. `p + n` and `p[n]` step by elements; cast to `UnsafePointer<Int8>`
+  same place. `sawc lint` reports `(*p).x` and, for a pointer the function uses as
+  one value only, `p[0]` (`pointer-spelling`); `sawc fix` rewrites them. `p + n` and `p[n]` step by elements; cast to `UnsafePointer<Int8>`
   for bytes. `p as Int` loses what the optimizer knows about the pointer, so keep
   it for real address arithmetic.
 - **A dot on a raw pointer always reaches what it points to**, as `(*p).x` does,

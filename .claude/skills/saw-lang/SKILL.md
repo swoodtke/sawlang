@@ -1018,7 +1018,8 @@ func main() {
 - `sawc lint FILE` reports unused names and imports, a write to a part of a copy
   that nothing reads afterwards (`var q = v[0]; q.n = 3`), a counter only ever
   counted (`k += 1`), a `var` never written,
-  `while true`, a redundant `public` and more; `sawc fix FILE` applies the
+  `while true`, a redundant `public`, `(*p).x` and `p[0]` of a pointer to one value
+  (`p.x`, `*p`) and more; `sawc fix FILE` applies the
   fix-its, and `sawc lint --categories` lists them all. Suppress one with
   `@lint(allow=unused-private)` on the declaration. With no `--module-path`, both
   find the file's packages through its `saw-project.json` or `Saw.toml`.

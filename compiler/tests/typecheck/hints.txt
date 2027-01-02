@@ -1654,6 +1654,61 @@ func main() {
     print("[0-9]{3}")
 }
 
+=== pointer-spelling-of-a-field-through-a-deref
+// lint: pointer-spelling
+// text: (*p).x
+// says: `(*p).x` is written `p.x`
+// apply: p.x
+struct Pt { x: Int }
+func get(p: UnsafePointer<Pt>) unsafe -> Int {
+    (*p).x
+}
+func main() { }
+
+=== pointer-spelling-of-a-field-through-an-index
+// lint: pointer-spelling
+// text: p[0].x
+// says: `p[0].x` is written `p.x`
+// apply: p.x
+struct Pt { x: Int }
+func get(p: UnsafePointer<Pt>) unsafe -> Int {
+    p[0].x
+}
+func main() { }
+
+=== pointer-spelling-of-a-whole-value
+// lint: pointer-spelling
+// text: p[0]
+// says: `p[0]` is written `*p`
+// apply: *p
+func get(p: UnsafePointer<Int>) unsafe -> Int {
+    p[0]
+}
+func main() { }
+
+=== pointer-spelling-of-a-field-of-a-pointer-field
+// lint: pointer-spelling
+// text: (*h.at).x
+// says: `(*h.at).x` is written `h.at.x`
+// apply: h.at.x
+struct Pt { x: Int }
+struct Holder { at: UnsafePointer<Pt> }
+func get(h: &Holder) unsafe -> Int {
+    (*h.at).x
+}
+func main() { }
+
+=== pointer-spelling-of-a-stepped-pointer
+// lint: pointer-spelling
+// text: (*(p + 1)).x
+// says: `(*(p + 1)).x` is written `(p + 1).x`
+// apply: (p + 1).x
+struct Pt { x: Int }
+func get(p: UnsafePointer<Pt>) unsafe -> Int {
+    (*(p + 1)).x
+}
+func main() { }
+
 === interpolation-that-is-a-regex-count-from-nothing
 // text: {,2}
 // says: a `,` begins no expression

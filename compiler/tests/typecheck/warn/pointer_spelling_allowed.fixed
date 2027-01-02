@@ -1,0 +1,28 @@
+// warns: 2
+// lint: pointer-spelling
+// `@lint(allow=pointer-spelling)` suppresses the findings inside the function
+// it stands on, for `sawc fix` too; the function beside it draws its own
+// (SL-1533)
+// message: so `(*loud).x` is written `loud.x`
+// message: `cell` points to one value here, so `cell[0]` is written `*cell`
+
+struct Pt {
+    x: Int
+}
+
+@lint(allow=pointer-spelling)
+func quiet(p: UnsafePointer<Pt>, at: UnsafePointer<Int>) unsafe -> Int {
+    (*p).x + p[0].x + at[0]
+}
+
+func beside(loud: UnsafePointer<Pt>, cell: UnsafePointer<Int>) unsafe -> Int {
+    loud.x + *cell
+}
+
+func main() unsafe {
+    var pt = Pt(x: 1)
+    var n = 2
+    let p = (&var pt) as UnsafePointer<Pt>
+    let at = (&var n) as UnsafePointer<Int>
+    print(quiet(p, at) + beside(p, at))
+}
