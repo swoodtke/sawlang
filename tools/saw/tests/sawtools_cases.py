@@ -295,6 +295,8 @@ CITATION_CASES = [
     Case("citations: --l is no option", "check-citations", citations(), args=["--l"], status=2, refusal=True, differs=0),
     Case("citations: a tracked link to a directory is nothing to read", "check-citations",
          citations({"b.md": "text\n"}), links={"docs": ".", "b.saw": "."}, says=["citations: 1 xfail; conflict markers: 0"]),
+    Case("citations: a tracked link through a file is nothing to read", "check-citations",
+         citations({"b.md": "text\n"}), links={"b.saw": "b.md/inner"}, says=["citations: 1 xfail; conflict markers: 0"]),
     Case("citations: a submodule is nothing to read", "check-citations", citations(), submodules=["vendor/lib"],
          says=["citations: 1 xfail; conflict markers: 0"]),
 ]

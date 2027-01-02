@@ -65,7 +65,8 @@ Three of the tools are also written in Saw, in `tools/saw/`: `check_ledgers.py`,
 `check_citations.py` and `commentlint.py`. `python compiler/tools/build.py --sawtools` builds the program
 (`.build/sawtools check-ledgers`, `check-citations`, `commentlint`) with the seed, and the `sawtools`
 step of `compiler/tests/run.py` holds each to its Python twin and to trees broken on purpose. The Python
-ones still judge the gate.
+ones still judge the gate. `tools/bootstrap.sh` builds the seed and that program where there is no Python
+(compiler/README.md, "The seed"); nothing uses it yet.
 
 ## Linux (SL-536)
 Linux builds run in the `sawlang-linux` Lima VM (`tools/lima/sawlang-linux.yaml`:

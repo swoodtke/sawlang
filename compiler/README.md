@@ -771,6 +771,22 @@ pins. A bump is a patch of its own, and its diff is the manifest and the pin:
    replay), then commit `seed/manifest.tsv` and `seed/pin` on top of that
    commit.
 
+**Without Python.** `tools/bootstrap.sh` builds the seed and then the tools on
+a machine that has `curl`, `xz`, `shasum`, `clang`, `git` and a POSIX shell
+(macOS's bash 3.2 and Debian's dash run it). It makes build.py's clang choice
+(`SAWC_CLANG`, the same order, the same two probes), has each blob checked
+against the manifest's SHA-256 before it is unpacked, and compiles and links
+with `_make_seed`'s flags; `compiler/tests/seed/test_bootstrap.py` compares the
+two lists. Its key is a SHA-256 over plain text (the script's own digest, the
+host's manifest rows, the shim's digest, the clang's path and `--version`, and
+`CLANG_VARIABLES`), since sh does not compute build.py's key of Python source.
+Its seeds lie in the same store as `sh-KEY`, a name that `prune_seed_store`
+never matches, and it reads and removes nothing else there. The tools go to
+`.build/bootstrap/sawtools`, never to `.build/sawtools`. A build goes to a
+directory of its own and is renamed, under a lock that is a symbolic link naming
+its holder; the link of a dead holder is taken over by one builder at a time. `tools/bootstrap.sh -- COMMAND...` runs the built `sawtools
+COMMAND...` in its place. Nothing else uses it yet.
+
 `compiler/` and `std/` use no `$0` closure parameter until the seed reads it; `tools/subset_check.py` refuses one (`shorthand-seed`, SL-828).
 
 Stage 1 is the seed compiling the tree's `std/` as well as `compiler/`, so a

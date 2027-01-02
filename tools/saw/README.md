@@ -56,6 +56,11 @@ when the seed, `tools/saw/src/`, one of those packages or `std/` changes. A tool
 feature only from the release after the one that added it, by the next seed bump
 (`compiler/README.md`, "The seed").
 
+`tools/bootstrap.sh` builds the same program where there is no Python: it builds a seed of its own
+(`sh-KEY` in the seed store), then the tools into `.build/bootstrap/sawtools`, under a key over the digests of
+`tools/saw/src/`, the two `libs/` packages and `std/`. `tools/bootstrap.sh -- check-ledgers --count` runs a
+tool in its place. The Python builder's `.build/sawtools` is left alone.
+
 ## Adding a tool
 
 1. Write `src/tools/NAME.saw` with `declare` and `run`, and add its command to `src/main.saw`.

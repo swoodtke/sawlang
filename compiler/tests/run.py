@@ -107,6 +107,7 @@ import test_sawtools  # noqa: E402
 
 sys.path.insert(0, os.path.join(HERE, "seed"))
 import test_seed_store  # noqa: E402
+import test_bootstrap  # noqa: E402
 import test_tool_records  # noqa: E402
 
 sys.path.insert(0, os.path.join(HERE, "prelude_doc"))
@@ -460,9 +461,11 @@ def check_subset_fixture(run, path, diags):
 
 def run_seed(run):
     """The seed's fetch funnel against a local blob host
-    (seed/test_seed_store.py), and the tool records' spelling and refresh
+    (seed/test_seed_store.py), tools/bootstrap.sh against a toy tree
+    (seed/test_bootstrap.py), and the tool records' spelling and refresh
     (seed/test_tool_records.py)."""
     _run_module(run, test_seed_store)
+    _run_module(run, test_bootstrap)
     _run_module(run, test_tool_records)
 
 
